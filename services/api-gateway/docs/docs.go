@@ -43,14 +43,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": true
+                            "$ref": "#/definitions/handlers.AuthResponseDoc"
+                        }
+                    },
+                    "400": {
+                        "description": "invalid request body",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "invalid credentials",
                         "schema": {
-                            "type": "string"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -58,7 +63,7 @@ const docTemplate = `{
         },
         "/api/auth/register": {
             "post": {
-                "description": "Creates a new user account in the system",
+                "description": "Creates a customer account (or an admin account if the e-mail is listed in ADMIN_EMAILS) and returns a JWT valid for 24 hours. Password must be 8-72 characters.",
                 "consumes": [
                     "application/json"
                 ],
@@ -81,17 +86,22 @@ const docTemplate = `{
                     }
                 ],
                 "responses": {
-                    "200": {
-                        "description": "OK",
+                    "201": {
+                        "description": "Created",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": true
+                            "$ref": "#/definitions/handlers.AuthResponseDoc"
                         }
                     },
                     "400": {
-                        "description": "invalid request",
+                        "description": "invalid input",
                         "schema": {
-                            "type": "string"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "user already exists",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -104,7 +114,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieves the current user's shopping cart with all items",
+                "description": "Retrieves the current user's shopping cart with all items and the total",
                 "produces": [
                     "application/json"
                 ],
@@ -116,20 +126,42 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": true
+                            "$ref": "#/definitions/handlers.CartDoc"
                         }
                     },
                     "401": {
-                        "description": "unauthorized",
+                        "description": "Unauthorized",
                         "schema": {
-                            "type": "string"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Removes all items from the user's cart",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "cart-service"
+                ],
+                "summary": "Clear cart",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.SuccessDoc"
                         }
                     },
-                    "500": {
-                        "description": "internal server error",
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
-                            "type": "string"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -142,7 +174,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Adds a product to the user's shopping cart",
+                "description": "Adds a product (quantity 1-100) to the cart; name and price are taken from the catalogue",
                 "consumes": [
                     "application/json"
                 ],
@@ -168,26 +200,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": true
+                            "$ref": "#/definitions/handlers.CartDoc"
                         }
                     },
                     "400": {
-                        "description": "invalid request",
+                        "description": "invalid quantity",
                         "schema": {
-                            "type": "string"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
-                        "description": "unauthorized",
+                        "description": "Unauthorized",
                         "schema": {
-                            "type": "string"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
-                    "500": {
-                        "description": "internal server error",
+                    "404": {
+                        "description": "product not found",
                         "schema": {
-                            "type": "string"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "product is not available",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -221,20 +258,13 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": true
+                            "$ref": "#/definitions/handlers.CartDoc"
                         }
                     },
                     "401": {
-                        "description": "unauthorized",
+                        "description": "Unauthorized",
                         "schema": {
-                            "type": "string"
-                        }
-                    },
-                    "500": {
-                        "description": "internal server error",
-                        "schema": {
-                            "type": "string"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -242,7 +272,7 @@ const docTemplate = `{
         },
         "/api/inventory/{productId}": {
             "get": {
-                "description": "Retrieves the current stock level for a product",
+                "description": "Retrieves the available and reserved quantities for a product",
                 "produces": [
                     "application/json"
                 ],
@@ -263,14 +293,13 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": true
+                            "$ref": "#/definitions/handlers.StockDoc"
                         }
                     },
                     "404": {
                         "description": "stock not found",
                         "schema": {
-                            "type": "string"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -281,7 +310,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Updates the stock level for a product (Admin only)",
+                "description": "Sets the available (sellable) quantity for a product (Admin only)",
                 "consumes": [
                     "application/json"
                 ],
@@ -291,7 +320,7 @@ const docTemplate = `{
                 "tags": [
                     "inventory-service"
                 ],
-                "summary": "Update product stock",
+                "summary": "Set product stock",
                 "parameters": [
                     {
                         "type": "string",
@@ -301,7 +330,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Stock update data",
+                        "description": "New available quantity",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -314,26 +343,25 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": true
+                            "$ref": "#/definitions/handlers.StockDoc"
                         }
                     },
                     "400": {
-                        "description": "invalid request",
+                        "description": "invalid input",
                         "schema": {
-                            "type": "string"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
-                        "description": "unauthorized",
+                        "description": "Unauthorized",
                         "schema": {
-                            "type": "string"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
-                    "500": {
-                        "description": "internal server error",
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
-                            "type": "string"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -346,7 +374,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieves a paginated list of the user's orders",
+                "description": "Retrieves a paginated list of the user's orders (newest first) including their items",
                 "produces": [
                     "application/json"
                 ],
@@ -365,7 +393,7 @@ const docTemplate = `{
                     {
                         "type": "integer",
                         "default": 10,
-                        "description": "Items per page",
+                        "description": "Items per page (max 100)",
                         "name": "limit",
                         "in": "query"
                     }
@@ -374,20 +402,13 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": true
+                            "$ref": "#/definitions/handlers.OrderListDoc"
                         }
                     },
                     "401": {
-                        "description": "unauthorized",
+                        "description": "Unauthorized",
                         "schema": {
-                            "type": "string"
-                        }
-                    },
-                    "500": {
-                        "description": "internal server error",
-                        "schema": {
-                            "type": "string"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -398,7 +419,10 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Creates a new order from the user's current cart",
+                "description": "Checks out the user's cart: prices are re-read from the catalogue, stock is reserved, the cart is cleared and a pending payment is created",
+                "consumes": [
+                    "application/json"
+                ],
                 "produces": [
                     "application/json"
                 ],
@@ -406,24 +430,39 @@ const docTemplate = `{
                     "order-service"
                 ],
                 "summary": "Create a new order",
+                "parameters": [
+                    {
+                        "description": "Optional shipping address",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.CreateOrderRequest"
+                        }
+                    }
+                ],
                 "responses": {
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": true
+                            "$ref": "#/definitions/handlers.OrderDoc"
                         }
                     },
                     "400": {
-                        "description": "bad request",
+                        "description": "cart is empty",
                         "schema": {
-                            "type": "string"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
-                        "description": "unauthorized",
+                        "description": "Unauthorized",
                         "schema": {
-                            "type": "string"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "insufficient stock / product unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -436,7 +475,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieves order details by its unique identifier",
+                "description": "Retrieves one of the user's orders (admins can read any order)",
                 "produces": [
                     "application/json"
                 ],
@@ -457,20 +496,141 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": true
+                            "$ref": "#/definitions/handlers.OrderDoc"
                         }
                     },
                     "401": {
-                        "description": "unauthorized",
+                        "description": "Unauthorized",
                         "schema": {
-                            "type": "string"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "order not found",
                         "schema": {
-                            "type": "string"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/orders/{id}/cancel": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Cancels one of the user's pending or confirmed orders and releases its stock",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "order-service"
+                ],
+                "summary": "Cancel my order",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Order ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.OrderDoc"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "order not found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "order can no longer be cancelled",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/orders/{id}/status": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Moves an order through its lifecycle: pending→confirmed|cancelled, confirmed→shipped|cancelled, shipped→delivered. Shipping consumes reserved stock; cancelling releases it (Admin only)",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "order-service"
+                ],
+                "summary": "Update order status",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Order ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "New status",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.UpdateOrderStatusRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.OrderDoc"
+                        }
+                    },
+                    "400": {
+                        "description": "unknown status",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "invalid status transition",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -483,7 +643,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Initiates a payment for the specified order",
+                "description": "Returns the pending payment for one of the user's orders, creating it if needed. Idempotent: an order has exactly one payment and its amount is the order total",
                 "consumes": [
                     "application/json"
                 ],
@@ -493,10 +653,10 @@ const docTemplate = `{
                 "tags": [
                     "payment-service"
                 ],
-                "summary": "Create a payment",
+                "summary": "Get or create the payment for an order",
                 "parameters": [
                     {
-                        "description": "Payment data",
+                        "description": "Order to pay",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -509,26 +669,31 @@ const docTemplate = `{
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": true
+                            "$ref": "#/definitions/handlers.PaymentDoc"
                         }
                     },
                     "400": {
-                        "description": "invalid request",
+                        "description": "Bad Request",
                         "schema": {
-                            "type": "string"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
-                        "description": "unauthorized",
+                        "description": "Unauthorized",
                         "schema": {
-                            "type": "string"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
-                    "500": {
-                        "description": "internal server error",
+                    "404": {
+                        "description": "order not found",
                         "schema": {
-                            "type": "string"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "order is cancelled",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -541,7 +706,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieves payment details for a specific order",
+                "description": "Retrieves the payment of one of the user's orders (admins can read any payment)",
                 "produces": [
                     "application/json"
                 ],
@@ -562,20 +727,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": true
+                            "$ref": "#/definitions/handlers.PaymentDoc"
                         }
                     },
                     "401": {
-                        "description": "unauthorized",
+                        "description": "Unauthorized",
                         "schema": {
-                            "type": "string"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "payment not found",
                         "schema": {
-                            "type": "string"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -588,7 +752,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Updates the status of a payment (internal use)",
+                "description": "Settles a pending payment. \"completed\" confirms the order; \"failed\" cancels the order and releases its stock (Admin only; stands in for a payment-provider webhook)",
                 "consumes": [
                     "application/json"
                 ],
@@ -621,26 +785,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": true
+                            "$ref": "#/definitions/handlers.PaymentDoc"
                         }
                     },
                     "400": {
-                        "description": "invalid request",
+                        "description": "invalid status",
                         "schema": {
-                            "type": "string"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
-                    "401": {
-                        "description": "unauthorized",
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
-                            "type": "string"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
-                    "500": {
-                        "description": "internal server error",
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
-                            "type": "string"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "invalid transition / order cannot be confirmed",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -648,7 +817,7 @@ const docTemplate = `{
         },
         "/api/products": {
             "get": {
-                "description": "Retrieves a paginated list of products from the catalog",
+                "description": "Retrieves a paginated list of active products, newest first. Stock is the live available quantity.",
                 "produces": [
                     "application/json"
                 ],
@@ -667,7 +836,7 @@ const docTemplate = `{
                     {
                         "type": "integer",
                         "default": 10,
-                        "description": "Items per page",
+                        "description": "Items per page (max 100)",
                         "name": "limit",
                         "in": "query"
                     }
@@ -676,14 +845,13 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": true
+                            "$ref": "#/definitions/handlers.ProductListDoc"
                         }
                     },
                     "500": {
-                        "description": "internal server error",
+                        "description": "Internal Server Error",
                         "schema": {
-                            "type": "string"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -694,7 +862,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Creates a new product in the catalog (Admin only)",
+                "description": "Creates a product and initialises its inventory with the given stock (Admin only)",
                 "consumes": [
                     "application/json"
                 ],
@@ -720,20 +888,25 @@ const docTemplate = `{
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": true
+                            "$ref": "#/definitions/handlers.ProductDoc"
                         }
                     },
                     "400": {
-                        "description": "invalid request",
+                        "description": "invalid input",
                         "schema": {
-                            "type": "string"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     },
                     "401": {
-                        "description": "unauthorized",
+                        "description": "Unauthorized",
                         "schema": {
-                            "type": "string"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "admin access required",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -741,7 +914,7 @@ const docTemplate = `{
         },
         "/api/products/{id}": {
             "get": {
-                "description": "Retrieves product details by its unique identifier",
+                "description": "Retrieves an active product by its ID. Stock is the live available quantity.",
                 "produces": [
                     "application/json"
                 ],
@@ -762,14 +935,150 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": true
+                            "$ref": "#/definitions/handlers.ProductDoc"
                         }
                     },
                     "404": {
                         "description": "product not found",
                         "schema": {
-                            "type": "string"
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Partially updates a product; omitted fields are unchanged. If stock is given, the available inventory is set to it (Admin only)",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "product-service"
+                ],
+                "summary": "Update a product",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Product ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Fields to change",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.UpdateProductRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ProductDoc"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Soft-deletes a product: it disappears from the catalogue and can no longer be bought; past orders are unaffected (Admin only)",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "product-service"
+                ],
+                "summary": "Delete a product",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Product ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.SuccessDoc"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/users/me": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns the profile of the authenticated user",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "user-service"
+                ],
+                "summary": "Get my profile",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.UserDoc"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
                         }
                     }
                 }
@@ -790,13 +1099,74 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.AuthResponseDoc": {
+            "type": "object",
+            "properties": {
+                "token": {
+                    "type": "string",
+                    "example": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+                },
+                "user": {
+                    "$ref": "#/definitions/handlers.UserDoc"
+                }
+            }
+        },
+        "handlers.CartDoc": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.CartItemDoc"
+                    }
+                },
+                "total": {
+                    "type": "number",
+                    "example": 59.98
+                },
+                "user_id": {
+                    "type": "string",
+                    "example": "a916da20-a81f-4adb-b576-d139dbb8d242"
+                }
+            }
+        },
+        "handlers.CartItemDoc": {
+            "type": "object",
+            "properties": {
+                "image_url": {
+                    "type": "string",
+                    "example": "https://example.com/mouse.jpg"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Wireless Mouse"
+                },
+                "price": {
+                    "type": "number",
+                    "example": 29.99
+                },
+                "product_id": {
+                    "type": "string",
+                    "example": "550e8400-e29b-41d4-a716-446655440000"
+                },
+                "quantity": {
+                    "type": "integer",
+                    "example": 2
+                }
+            }
+        },
+        "handlers.CreateOrderRequest": {
+            "type": "object",
+            "properties": {
+                "shipping_address": {
+                    "type": "string",
+                    "example": "221B Baker Street, London"
+                }
+            }
+        },
         "handlers.CreatePaymentRequest": {
             "type": "object",
             "properties": {
-                "amount": {
-                    "type": "number",
-                    "example": 99.99
-                },
                 "order_id": {
                     "type": "string",
                     "example": "660e8400-e29b-41d4-a716-446655440001"
@@ -828,6 +1198,15 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.ErrorResponse": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "type": "string",
+                    "example": "order not found"
+                }
+            }
+        },
         "handlers.LoginRequest": {
             "type": "object",
             "properties": {
@@ -838,6 +1217,170 @@ const docTemplate = `{
                 "password": {
                     "type": "string",
                     "example": "password123"
+                }
+            }
+        },
+        "handlers.OrderDoc": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string",
+                    "example": "2026-12-10T10:00:00Z"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "10f74fbd-4920-402b-a381-0d2b1d8928fd"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.OrderItemDoc"
+                    }
+                },
+                "shipping_address": {
+                    "type": "string",
+                    "example": "221B Baker Street, London"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "pending",
+                        "confirmed",
+                        "shipped",
+                        "delivered",
+                        "cancelled"
+                    ],
+                    "example": "pending"
+                },
+                "total": {
+                    "type": "number",
+                    "example": 59.98
+                },
+                "user_id": {
+                    "type": "string",
+                    "example": "a916da20-a81f-4adb-b576-d139dbb8d242"
+                }
+            }
+        },
+        "handlers.OrderItemDoc": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "example": "Wireless Mouse"
+                },
+                "price": {
+                    "type": "number",
+                    "example": 29.99
+                },
+                "product_id": {
+                    "type": "string",
+                    "example": "550e8400-e29b-41d4-a716-446655440000"
+                },
+                "quantity": {
+                    "type": "integer",
+                    "example": 2
+                }
+            }
+        },
+        "handlers.OrderListDoc": {
+            "type": "object",
+            "properties": {
+                "orders": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.OrderDoc"
+                    }
+                },
+                "total": {
+                    "type": "integer",
+                    "example": 1
+                }
+            }
+        },
+        "handlers.PaymentDoc": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "number",
+                    "example": 59.98
+                },
+                "created_at": {
+                    "type": "string",
+                    "example": "2026-12-10T10:00:00Z"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "2feed152-2c05-4f0d-8c1f-bc935144023c"
+                },
+                "order_id": {
+                    "type": "string",
+                    "example": "10f74fbd-4920-402b-a381-0d2b1d8928fd"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "pending",
+                        "completed",
+                        "failed"
+                    ],
+                    "example": "pending"
+                },
+                "user_id": {
+                    "type": "string",
+                    "example": "a916da20-a81f-4adb-b576-d139dbb8d242"
+                }
+            }
+        },
+        "handlers.ProductDoc": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string",
+                    "example": "2026-12-10T10:00:00Z"
+                },
+                "description": {
+                    "type": "string",
+                    "example": "Ergonomic wireless mouse"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "550e8400-e29b-41d4-a716-446655440000"
+                },
+                "image_url": {
+                    "type": "string",
+                    "example": "https://example.com/mouse.jpg"
+                },
+                "is_active": {
+                    "type": "boolean",
+                    "example": true
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Wireless Mouse"
+                },
+                "price": {
+                    "type": "number",
+                    "example": 29.99
+                },
+                "stock": {
+                    "type": "integer",
+                    "example": 98
+                }
+            }
+        },
+        "handlers.ProductListDoc": {
+            "type": "object",
+            "properties": {
+                "products": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.ProductDoc"
+                    }
+                },
+                "total": {
+                    "type": "integer",
+                    "example": 1
                 }
             }
         },
@@ -862,12 +1405,86 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.StockDoc": {
+            "type": "object",
+            "properties": {
+                "available": {
+                    "type": "integer",
+                    "example": 98
+                },
+                "product_id": {
+                    "type": "string",
+                    "example": "550e8400-e29b-41d4-a716-446655440000"
+                },
+                "reserved": {
+                    "type": "integer",
+                    "example": 2
+                }
+            }
+        },
+        "handlers.SuccessDoc": {
+            "type": "object",
+            "properties": {
+                "success": {
+                    "type": "boolean",
+                    "example": true
+                }
+            }
+        },
+        "handlers.UpdateOrderStatusRequest": {
+            "type": "object",
+            "properties": {
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "confirmed",
+                        "shipped",
+                        "delivered",
+                        "cancelled"
+                    ],
+                    "example": "shipped"
+                }
+            }
+        },
         "handlers.UpdatePaymentStatusRequest": {
             "type": "object",
             "properties": {
                 "status": {
                     "type": "string",
+                    "enum": [
+                        "completed",
+                        "failed"
+                    ],
                     "example": "completed"
+                }
+            }
+        },
+        "handlers.UpdateProductRequest": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string",
+                    "example": "Now with Bluetooth"
+                },
+                "image_url": {
+                    "type": "string",
+                    "example": "https://example.com/mouse2.jpg"
+                },
+                "is_active": {
+                    "type": "boolean",
+                    "example": true
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Wireless Mouse v2"
+                },
+                "price": {
+                    "type": "number",
+                    "example": 34.99
+                },
+                "stock": {
+                    "type": "integer",
+                    "example": 50
                 }
             }
         },
@@ -877,6 +1494,35 @@ const docTemplate = `{
                 "quantity": {
                     "type": "integer",
                     "example": 50
+                }
+            }
+        },
+        "handlers.UserDoc": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string",
+                    "example": "2026-12-10T10:00:00Z"
+                },
+                "email": {
+                    "type": "string",
+                    "example": "jane@example.com"
+                },
+                "first_name": {
+                    "type": "string",
+                    "example": "Jane"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "a916da20-a81f-4adb-b576-d139dbb8d242"
+                },
+                "last_name": {
+                    "type": "string",
+                    "example": "Doe"
+                },
+                "role": {
+                    "type": "string",
+                    "example": "customer"
                 }
             }
         }
@@ -893,12 +1539,12 @@ const docTemplate = `{
 
 // SwaggerInfo holds exported Swagger Info so clients can modify it
 var SwaggerInfo = &swag.Spec{
-	Version:          "1.0",
-	Host:             "shop.launch-pad.dev",
+	Version:          "1.1",
+	Host:             "",
 	BasePath:         "/",
-	Schemes:          []string{"https"},
+	Schemes:          []string{},
 	Title:            "ForgeCart API",
-	Description:      "E-commerce microservices backend API. This gateway routes requests to individual microservices via gRPC.\n\n## Architecture\n- **user-service**: Authentication and user management\n- **product-service**: Product catalog management\n- **cart-service**: Shopping cart operations\n- **order-service**: Order processing\n- **payment-service**: Payment processing\n- **inventory-service**: Stock management",
+	Description:      "E-commerce microservices backend API. This gateway routes requests to individual microservices via gRPC.\n\n## Architecture\n- **user-service**: Authentication and user management\n- **product-service**: Product catalog management\n- **cart-service**: Shopping cart operations\n- **order-service**: Order processing (checkout orchestration)\n- **payment-service**: Payment processing\n- **inventory-service**: Stock management (reserve / release / commit)\n\nErrors are returned as `{\"error\": \"message\"}`.",
 	InfoInstanceName: "swagger",
 	SwaggerTemplate:  docTemplate,
 	LeftDelim:        "{{",

@@ -1,6 +1,13 @@
-# Run with: docker-compose up -d
+# Run with: docker compose up -d --build   (or: make up)
+# Values such as JWT_SECRET and ADMIN_EMAILS are read from .env (see .env.example).
 
-version: '3.8'
+x-go-healthcheck: &go-healthcheck
+  # Each Go binary supports "-healthcheck" (gRPC health protocol / HTTP /health).
+  test: ["CMD", "./server", "-healthcheck"]
+  interval: 10s
+  timeout: 5s
+  retries: 6
+  start_period: 15s
 
 services:
   api-gateway:
@@ -10,21 +17,29 @@ services:
     ports:
       - "8080:8080"
     environment:
-      - SERVER_PORT=8080
+      - API_GATEWAY_PORT=8080
       - USER_SERVICE_ADDR=user-service:50051
       - PRODUCT_SERVICE_ADDR=product-service:50052
       - CART_SERVICE_ADDR=cart-service:50053
       - ORDER_SERVICE_ADDR=order-service:50054
       - PAYMENT_SERVICE_ADDR=payment-service:50055
       - INVENTORY_SERVICE_ADDR=inventory-service:50056
-      - JWT_SECRET=super-secret-jwt-key
+      - JWT_SECRET=${JWT_SECRET:-super-secret-jwt-key}
+      - CORS_ORIGINS=${CORS_ORIGINS:-*}
+    healthcheck: *go-healthcheck
     depends_on:
-      - user-service
-      - product-service
-      - cart-service
-      - order-service
-      - payment-service
-      - inventory-service
+      user-service:
+        condition: service_healthy
+      product-service:
+        condition: service_healthy
+      cart-service:
+        condition: service_healthy
+      order-service:
+        condition: service_healthy
+      payment-service:
+        condition: service_healthy
+      inventory-service:
+        condition: service_healthy
 
   user-service:
     build:
@@ -33,8 +48,10 @@ services:
     environment:
       - USER_SERVICE_PORT=50051
       - USER_DB_URL=postgres://forgecart:forgecart_pass@postgres:5432/users_db?sslmode=disable
-      - JWT_SECRET=super-secret-jwt-key
+      - JWT_SECRET=${JWT_SECRET:-super-secret-jwt-key}
+      - ADMIN_EMAILS=${ADMIN_EMAILS:-}
       - KAFKA_BROKERS=kafka:29092
+    healthcheck: *go-healthcheck
     depends_on:
       postgres:
         condition: service_healthy
@@ -48,6 +65,7 @@ services:
     environment:
       - PRODUCT_SERVICE_PORT=50052
       - PRODUCT_DB_URL=postgres://forgecart:forgecart_pass@postgres:5432/products_db?sslmode=disable
+    healthcheck: *go-healthcheck
     depends_on:
       postgres:
         condition: service_healthy
@@ -60,11 +78,12 @@ services:
       - CART_SERVICE_PORT=50053
       - REDIS_URL=redis:6379
       - PRODUCT_SERVICE_ADDR=product-service:50052
+    healthcheck: *go-healthcheck
     depends_on:
       redis:
         condition: service_healthy
       product-service:
-        condition: service_started
+        condition: service_healthy
 
   order-service:
     build:
@@ -79,13 +98,18 @@ services:
       - INVENTORY_SERVICE_ADDR=inventory-service:50056
       - PAYMENT_SERVICE_ADDR=payment-service:50055
       - PRODUCT_SERVICE_ADDR=product-service:50052
+    healthcheck: *go-healthcheck
     depends_on:
       postgres:
         condition: service_healthy
       kafka:
         condition: service_healthy
       product-service:
-        condition: service_started
+        condition: service_healthy
+      cart-service:
+        condition: service_healthy
+      inventory-service:
+        condition: service_healthy
 
   payment-service:
     build:
@@ -97,6 +121,7 @@ services:
       - KAFKA_BROKERS=kafka:29092
       - USER_SERVICE_ADDR=user-service:50051
       - ORDER_SERVICE_ADDR=order-service:50054
+    healthcheck: *go-healthcheck
     depends_on:
       postgres:
         condition: service_healthy
@@ -110,6 +135,7 @@ services:
     environment:
       - INVENTORY_SERVICE_PORT=50056
       - INVENTORY_DB_URL=postgres://forgecart:forgecart_pass@postgres:5432/inventory_db?sslmode=disable
+    healthcheck: *go-healthcheck
     depends_on:
       postgres:
         condition: service_healthy
@@ -120,12 +146,12 @@ services:
       dockerfile: services/notification-service/Dockerfile
     environment:
       - KAFKA_BROKERS=kafka:29092
-      - EMAIL_FROM=${EMAIL_FROM}
-      - SMTP_ENABLED=${SMTP_ENABLED}
-      - SMTP_HOST=${SMTP_HOST}
-      - SMTP_PORT=${SMTP_PORT}
-      - SMTP_USERNAME=${SMTP_USERNAME}
-      - SMTP_PASSWORD=${SMTP_PASSWORD}
+      - SMTP_ENABLED=${SMTP_ENABLED:-false}
+      - SMTP_HOST=${SMTP_HOST:-smtp.mailtrap.io}
+      - SMTP_PORT=${SMTP_PORT:-587}
+      - SMTP_USERNAME=${SMTP_USERNAME:-}
+      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+      - SMTP_FROM=${EMAIL_FROM:-noreply@forgecart.local}
     depends_on:
       kafka:
         condition: service_healthy
@@ -136,14 +162,13 @@ services:
     environment:
       POSTGRES_USER: forgecart
       POSTGRES_PASSWORD: forgecart_pass
-      POSTGRES_MULTIPLE_DATABASES: users_db,products_db,orders_db,payments_db,inventory_db,notifications_db
     ports:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./scripts/create-databases.sh:/docker-entrypoint-initdb.d/create-databases.sh
     healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U forgecart" ]
+      test: [ "CMD-SHELL", "pg_isready -U forgecart -d postgres" ]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -199,10 +224,12 @@ services:
     volumes:
       - kafka_data:/var/lib/kafka/data
     healthcheck:
+      # kafka-topics starts a JVM, which can take >10s on small machines.
       test: [ "CMD", "kafka-topics", "--bootstrap-server", "localhost:9092", "--list" ]
-      interval: 10s
-      timeout: 10s
-      retries: 5
+      interval: 20s
+      timeout: 45s
+      retries: 10
+      start_period: 60s
 
   kafka-ui:
     image: provectuslabs/kafka-ui:latest
@@ -215,6 +242,7 @@ services:
       KAFKA_CLUSTERS_0_ZOOKEEPER: zookeeper:2181
     depends_on:
       - kafka
+
 volumes:
   postgres_data:
   redis_data:

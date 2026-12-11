@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"encoding/json"
 	"net/http"
 
 	"github.com/ayushdevani/forgecart/gen"
@@ -9,113 +8,104 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-// CreatePaymentRequest represents a payment creation payload
+// CreatePaymentRequest represents a payment creation payload.
+// The amount is always the order total; it cannot be set by the client.
 type CreatePaymentRequest struct {
-	OrderID string  `json:"order_id" example:"660e8400-e29b-41d4-a716-446655440001"`
-	Amount  float64 `json:"amount" example:"99.99"`
+	OrderID string `json:"order_id" example:"660e8400-e29b-41d4-a716-446655440001"`
 }
 
 // UpdatePaymentStatusRequest represents a payment status update payload
 type UpdatePaymentStatusRequest struct {
-	Status string `json:"status" example:"completed"`
+	Status string `json:"status" example:"completed" enums:"completed,failed"`
 }
 
 // CreatePayment godoc
-// @Summary      Create a payment
-// @Description  Initiates a payment for the specified order
+// @Summary      Get or create the payment for an order
+// @Description  Returns the pending payment for one of the user's orders, creating it if needed. Idempotent: an order has exactly one payment and its amount is the order total
 // @Tags         payment-service
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
-// @Param        request body CreatePaymentRequest true "Payment data"
-// @Success      201  {object}  map[string]interface{}
-// @Failure      400  {string}  string "invalid request"
-// @Failure      401  {string}  string "unauthorized"
-// @Failure      500  {string}  string "internal server error"
+// @Param        request body CreatePaymentRequest true "Order to pay"
+// @Success      201  {object}  PaymentDoc
+// @Failure      400  {object}  ErrorResponse
+// @Failure      401  {object}  ErrorResponse
+// @Failure      404  {object}  ErrorResponse "order not found"
+// @Failure      409  {object}  ErrorResponse "order is cancelled"
 // @Router       /api/payments [post]
 func CreatePayment(client gen.PaymentServiceClient) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		userID := middleware.GetUserID(r.Context())
 		var req CreatePaymentRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, "invalid request", http.StatusBadRequest)
+		if !decodeJSON(w, r, &req, false) {
 			return
 		}
-
 		resp, err := client.CreatePayment(r.Context(), &gen.CreatePaymentRequest{
 			OrderId: req.OrderID,
-			UserId:  userID,
-			Amount:  req.Amount,
+			UserId:  middleware.GetUserID(r.Context()),
 		})
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeGRPCError(w, err)
 			return
 		}
-
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusCreated)
-		json.NewEncoder(w).Encode(resp)
+		writeProto(w, http.StatusCreated, resp)
 	}
 }
 
 // GetPayment godoc
 // @Summary      Get payment by order ID
-// @Description  Retrieves payment details for a specific order
+// @Description  Retrieves the payment of one of the user's orders (admins can read any payment)
 // @Tags         payment-service
 // @Produce      json
 // @Security     BearerAuth
 // @Param        orderId   path  string  true  "Order ID"
-// @Success      200  {object}  map[string]interface{}
-// @Failure      401  {string}  string "unauthorized"
-// @Failure      404  {string}  string "payment not found"
+// @Success      200  {object}  PaymentDoc
+// @Failure      401  {object}  ErrorResponse
+// @Failure      404  {object}  ErrorResponse "payment not found"
 // @Router       /api/payments/order/{orderId} [get]
 func GetPayment(client gen.PaymentServiceClient) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		orderID := chi.URLParam(r, "orderId")
-		resp, err := client.GetPayment(r.Context(), &gen.GetPaymentRequest{OrderId: orderID})
+		resp, err := client.GetPayment(r.Context(), &gen.GetPaymentRequest{OrderId: chi.URLParam(r, "orderId")})
 		if err != nil {
-			http.Error(w, "payment not found", http.StatusNotFound)
+			writeGRPCError(w, err)
 			return
 		}
-
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(resp)
+		if resp.UserId != middleware.GetUserID(r.Context()) && !middleware.IsAdmin(r.Context()) {
+			writeError(w, http.StatusNotFound, "payment not found")
+			return
+		}
+		writeProto(w, http.StatusOK, resp)
 	}
 }
 
 // UpdatePaymentStatus godoc
 // @Summary      Update payment status
-// @Description  Updates the status of a payment (internal use)
+// @Description  Settles a pending payment. "completed" confirms the order; "failed" cancels the order and releases its stock (Admin only; stands in for a payment-provider webhook)
 // @Tags         payment-service
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
 // @Param        id       path  string  true  "Payment ID"
 // @Param        request  body  UpdatePaymentStatusRequest  true  "Status update"
-// @Success      200  {object}  map[string]interface{}
-// @Failure      400  {string}  string "invalid request"
-// @Failure      401  {string}  string "unauthorized"
-// @Failure      500  {string}  string "internal server error"
+// @Success      200  {object}  PaymentDoc
+// @Failure      400  {object}  ErrorResponse "invalid status"
+// @Failure      403  {object}  ErrorResponse
+// @Failure      404  {object}  ErrorResponse
+// @Failure      409  {object}  ErrorResponse "invalid transition / order cannot be confirmed"
 // @Router       /api/payments/{id}/status [put]
 func UpdatePaymentStatus(client gen.PaymentServiceClient) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id := chi.URLParam(r, "id")
 		var req UpdatePaymentStatusRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, "invalid request", http.StatusBadRequest)
+		if !decodeJSON(w, r, &req, false) {
 			return
 		}
-
 		resp, err := client.UpdatePaymentStatus(r.Context(), &gen.UpdatePaymentStatusRequest{
-			Id:     id,
+			Id:     chi.URLParam(r, "id"),
 			Status: req.Status,
 		})
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeGRPCError(w, err)
 			return
 		}
-
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(resp)
+		writeProto(w, http.StatusOK, resp)
 	}
 }

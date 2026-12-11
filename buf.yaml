@@ -2,3 +2,21 @@ version: v2
 
 modules:
   - path: proto
+
+lint:
+  use:
+    - STANDARD
+  except:
+    # The flat proto/ layout with one unversioned package per service is intentional
+    # (generated into a single Go package); restructuring would break every import.
+    - PACKAGE_DIRECTORY_MATCH
+    - DIRECTORY_SAME_PACKAGE
+    - PACKAGE_VERSION_SUFFIX
+    # Services intentionally return shared domain messages (e.g. Cart, Order).
+    - RPC_REQUEST_RESPONSE_UNIQUE
+    - RPC_RESPONSE_STANDARD_NAME
+    - RPC_REQUEST_STANDARD_NAME
+
+breaking:
+  use:
+    - FILE

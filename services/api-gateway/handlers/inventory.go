@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"encoding/json"
 	"net/http"
 
 	"github.com/ayushdevani/forgecart/gen"
@@ -15,60 +14,52 @@ type UpdateStockRequest struct {
 
 // GetStock godoc
 // @Summary      Get product stock
-// @Description  Retrieves the current stock level for a product
+// @Description  Retrieves the available and reserved quantities for a product
 // @Tags         inventory-service
 // @Produce      json
 // @Param        productId   path  string  true  "Product ID"
-// @Success      200  {object}  map[string]interface{}
-// @Failure      404  {string}  string "stock not found"
+// @Success      200  {object}  StockDoc
+// @Failure      404  {object}  ErrorResponse "stock not found"
 // @Router       /api/inventory/{productId} [get]
 func GetStock(client gen.InventoryServiceClient) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		productID := chi.URLParam(r, "productId")
-		resp, err := client.GetStock(r.Context(), &gen.GetStockRequest{ProductId: productID})
+		resp, err := client.GetStock(r.Context(), &gen.GetStockRequest{ProductId: chi.URLParam(r, "productId")})
 		if err != nil {
-			http.Error(w, "stock not found", http.StatusNotFound)
+			writeGRPCError(w, err)
 			return
 		}
-
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(resp)
+		writeProto(w, http.StatusOK, resp)
 	}
 }
 
 // UpdateStock godoc
-// @Summary      Update product stock
-// @Description  Updates the stock level for a product (Admin only)
+// @Summary      Set product stock
+// @Description  Sets the available (sellable) quantity for a product (Admin only)
 // @Tags         inventory-service
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
 // @Param        productId   path  string  true  "Product ID"
-// @Param        request     body  UpdateStockRequest  true  "Stock update data"
-// @Success      200  {object}  map[string]interface{}
-// @Failure      400  {string}  string "invalid request"
-// @Failure      401  {string}  string "unauthorized"
-// @Failure      500  {string}  string "internal server error"
+// @Param        request     body  UpdateStockRequest  true  "New available quantity"
+// @Success      200  {object}  StockDoc
+// @Failure      400  {object}  ErrorResponse "invalid input"
+// @Failure      401  {object}  ErrorResponse
+// @Failure      403  {object}  ErrorResponse
 // @Router       /api/inventory/{productId} [put]
 func UpdateStock(client gen.InventoryServiceClient) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		productID := chi.URLParam(r, "productId")
 		var req UpdateStockRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, "invalid request", http.StatusBadRequest)
+		if !decodeJSON(w, r, &req, false) {
 			return
 		}
-
 		resp, err := client.UpdateStock(r.Context(), &gen.UpdateStockRequest{
-			ProductId: productID,
+			ProductId: chi.URLParam(r, "productId"),
 			Quantity:  req.Quantity,
 		})
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeGRPCError(w, err)
 			return
 		}
-
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(resp)
+		writeProto(w, http.StatusOK, resp)
 	}
 }

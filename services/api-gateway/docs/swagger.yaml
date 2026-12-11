@@ -9,11 +9,53 @@ definitions:
         example: 2
         type: integer
     type: object
+  handlers.AuthResponseDoc:
+    properties:
+      token:
+        example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+        type: string
+      user:
+        $ref: '#/definitions/handlers.UserDoc'
+    type: object
+  handlers.CartDoc:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/handlers.CartItemDoc'
+        type: array
+      total:
+        example: 59.98
+        type: number
+      user_id:
+        example: a916da20-a81f-4adb-b576-d139dbb8d242
+        type: string
+    type: object
+  handlers.CartItemDoc:
+    properties:
+      image_url:
+        example: https://example.com/mouse.jpg
+        type: string
+      name:
+        example: Wireless Mouse
+        type: string
+      price:
+        example: 29.99
+        type: number
+      product_id:
+        example: 550e8400-e29b-41d4-a716-446655440000
+        type: string
+      quantity:
+        example: 2
+        type: integer
+    type: object
+  handlers.CreateOrderRequest:
+    properties:
+      shipping_address:
+        example: 221B Baker Street, London
+        type: string
+    type: object
   handlers.CreatePaymentRequest:
     properties:
-      amount:
-        example: 99.99
-        type: number
       order_id:
         example: 660e8400-e29b-41d4-a716-446655440001
         type: string
@@ -36,6 +78,12 @@ definitions:
         example: 100
         type: integer
     type: object
+  handlers.ErrorResponse:
+    properties:
+      error:
+        example: order not found
+        type: string
+    type: object
   handlers.LoginRequest:
     properties:
       email:
@@ -44,6 +92,124 @@ definitions:
       password:
         example: password123
         type: string
+    type: object
+  handlers.OrderDoc:
+    properties:
+      created_at:
+        example: "2026-12-10T10:00:00Z"
+        type: string
+      id:
+        example: 10f74fbd-4920-402b-a381-0d2b1d8928fd
+        type: string
+      items:
+        items:
+          $ref: '#/definitions/handlers.OrderItemDoc'
+        type: array
+      shipping_address:
+        example: 221B Baker Street, London
+        type: string
+      status:
+        enum:
+        - pending
+        - confirmed
+        - shipped
+        - delivered
+        - cancelled
+        example: pending
+        type: string
+      total:
+        example: 59.98
+        type: number
+      user_id:
+        example: a916da20-a81f-4adb-b576-d139dbb8d242
+        type: string
+    type: object
+  handlers.OrderItemDoc:
+    properties:
+      name:
+        example: Wireless Mouse
+        type: string
+      price:
+        example: 29.99
+        type: number
+      product_id:
+        example: 550e8400-e29b-41d4-a716-446655440000
+        type: string
+      quantity:
+        example: 2
+        type: integer
+    type: object
+  handlers.OrderListDoc:
+    properties:
+      orders:
+        items:
+          $ref: '#/definitions/handlers.OrderDoc'
+        type: array
+      total:
+        example: 1
+        type: integer
+    type: object
+  handlers.PaymentDoc:
+    properties:
+      amount:
+        example: 59.98
+        type: number
+      created_at:
+        example: "2026-12-10T10:00:00Z"
+        type: string
+      id:
+        example: 2feed152-2c05-4f0d-8c1f-bc935144023c
+        type: string
+      order_id:
+        example: 10f74fbd-4920-402b-a381-0d2b1d8928fd
+        type: string
+      status:
+        enum:
+        - pending
+        - completed
+        - failed
+        example: pending
+        type: string
+      user_id:
+        example: a916da20-a81f-4adb-b576-d139dbb8d242
+        type: string
+    type: object
+  handlers.ProductDoc:
+    properties:
+      created_at:
+        example: "2026-12-10T10:00:00Z"
+        type: string
+      description:
+        example: Ergonomic wireless mouse
+        type: string
+      id:
+        example: 550e8400-e29b-41d4-a716-446655440000
+        type: string
+      image_url:
+        example: https://example.com/mouse.jpg
+        type: string
+      is_active:
+        example: true
+        type: boolean
+      name:
+        example: Wireless Mouse
+        type: string
+      price:
+        example: 29.99
+        type: number
+      stock:
+        example: 98
+        type: integer
+    type: object
+  handlers.ProductListDoc:
+    properties:
+      products:
+        items:
+          $ref: '#/definitions/handlers.ProductDoc'
+        type: array
+      total:
+        example: 1
+        type: integer
     type: object
   handlers.RegisterRequest:
     properties:
@@ -60,11 +226,64 @@ definitions:
         example: password123
         type: string
     type: object
+  handlers.StockDoc:
+    properties:
+      available:
+        example: 98
+        type: integer
+      product_id:
+        example: 550e8400-e29b-41d4-a716-446655440000
+        type: string
+      reserved:
+        example: 2
+        type: integer
+    type: object
+  handlers.SuccessDoc:
+    properties:
+      success:
+        example: true
+        type: boolean
+    type: object
+  handlers.UpdateOrderStatusRequest:
+    properties:
+      status:
+        enum:
+        - confirmed
+        - shipped
+        - delivered
+        - cancelled
+        example: shipped
+        type: string
+    type: object
   handlers.UpdatePaymentStatusRequest:
     properties:
       status:
+        enum:
+        - completed
+        - failed
         example: completed
         type: string
+    type: object
+  handlers.UpdateProductRequest:
+    properties:
+      description:
+        example: Now with Bluetooth
+        type: string
+      image_url:
+        example: https://example.com/mouse2.jpg
+        type: string
+      is_active:
+        example: true
+        type: boolean
+      name:
+        example: Wireless Mouse v2
+        type: string
+      price:
+        example: 34.99
+        type: number
+      stock:
+        example: 50
+        type: integer
     type: object
   handlers.UpdateStockRequest:
     properties:
@@ -72,7 +291,27 @@ definitions:
         example: 50
         type: integer
     type: object
-host: shop.launch-pad.dev
+  handlers.UserDoc:
+    properties:
+      created_at:
+        example: "2026-12-10T10:00:00Z"
+        type: string
+      email:
+        example: jane@example.com
+        type: string
+      first_name:
+        example: Jane
+        type: string
+      id:
+        example: a916da20-a81f-4adb-b576-d139dbb8d242
+        type: string
+      last_name:
+        example: Doe
+        type: string
+      role:
+        example: customer
+        type: string
+    type: object
 info:
   contact: {}
   description: |-
@@ -82,11 +321,13 @@ info:
     - **user-service**: Authentication and user management
     - **product-service**: Product catalog management
     - **cart-service**: Shopping cart operations
-    - **order-service**: Order processing
+    - **order-service**: Order processing (checkout orchestration)
     - **payment-service**: Payment processing
-    - **inventory-service**: Stock management
+    - **inventory-service**: Stock management (reserve / release / commit)
+
+    Errors are returned as `{"error": "message"}`.
   title: ForgeCart API
-  version: "1.0"
+  version: "1.1"
 paths:
   /api/auth/login:
     post:
@@ -106,12 +347,15 @@ paths:
         "200":
           description: OK
           schema:
-            additionalProperties: true
-            type: object
+            $ref: '#/definitions/handlers.AuthResponseDoc'
+        "400":
+          description: invalid request body
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
           description: invalid credentials
           schema:
-            type: string
+            $ref: '#/definitions/handlers.ErrorResponse'
       summary: Authenticate a user
       tags:
       - user-service
@@ -119,7 +363,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: Creates a new user account in the system
+      description: Creates a customer account (or an admin account if the e-mail is
+        listed in ADMIN_EMAILS) and returns a JWT valid for 24 hours. Password must
+        be 8-72 characters.
       parameters:
       - description: User registration data
         in: body
@@ -130,37 +376,54 @@ paths:
       produces:
       - application/json
       responses:
-        "200":
-          description: OK
+        "201":
+          description: Created
           schema:
-            additionalProperties: true
-            type: object
+            $ref: '#/definitions/handlers.AuthResponseDoc'
         "400":
-          description: invalid request
+          description: invalid input
           schema:
-            type: string
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: user already exists
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
       summary: Register a new user
       tags:
       - user-service
   /api/cart:
-    get:
-      description: Retrieves the current user's shopping cart with all items
+    delete:
+      description: Removes all items from the user's cart
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            additionalProperties: true
-            type: object
+            $ref: '#/definitions/handlers.SuccessDoc'
         "401":
-          description: unauthorized
+          description: Unauthorized
           schema:
-            type: string
-        "500":
-          description: internal server error
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Clear cart
+      tags:
+      - cart-service
+    get:
+      description: Retrieves the current user's shopping cart with all items and the
+        total
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
           schema:
-            type: string
+            $ref: '#/definitions/handlers.CartDoc'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Get user's cart
@@ -170,7 +433,8 @@ paths:
     post:
       consumes:
       - application/json
-      description: Adds a product to the user's shopping cart
+      description: Adds a product (quantity 1-100) to the cart; name and price are
+        taken from the catalogue
       parameters:
       - description: Cart item data
         in: body
@@ -184,20 +448,23 @@ paths:
         "200":
           description: OK
           schema:
-            additionalProperties: true
-            type: object
+            $ref: '#/definitions/handlers.CartDoc'
         "400":
-          description: invalid request
+          description: invalid quantity
           schema:
-            type: string
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
-          description: unauthorized
+          description: Unauthorized
           schema:
-            type: string
-        "500":
-          description: internal server error
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: product not found
           schema:
-            type: string
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: product is not available
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Add item to cart
@@ -218,16 +485,11 @@ paths:
         "200":
           description: OK
           schema:
-            additionalProperties: true
-            type: object
+            $ref: '#/definitions/handlers.CartDoc'
         "401":
-          description: unauthorized
+          description: Unauthorized
           schema:
-            type: string
-        "500":
-          description: internal server error
-          schema:
-            type: string
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Remove item from cart
@@ -235,7 +497,7 @@ paths:
       - cart-service
   /api/inventory/{productId}:
     get:
-      description: Retrieves the current stock level for a product
+      description: Retrieves the available and reserved quantities for a product
       parameters:
       - description: Product ID
         in: path
@@ -248,26 +510,25 @@ paths:
         "200":
           description: OK
           schema:
-            additionalProperties: true
-            type: object
+            $ref: '#/definitions/handlers.StockDoc'
         "404":
           description: stock not found
           schema:
-            type: string
+            $ref: '#/definitions/handlers.ErrorResponse'
       summary: Get product stock
       tags:
       - inventory-service
     put:
       consumes:
       - application/json
-      description: Updates the stock level for a product (Admin only)
+      description: Sets the available (sellable) quantity for a product (Admin only)
       parameters:
       - description: Product ID
         in: path
         name: productId
         required: true
         type: string
-      - description: Stock update data
+      - description: New available quantity
         in: body
         name: request
         required: true
@@ -279,28 +540,28 @@ paths:
         "200":
           description: OK
           schema:
-            additionalProperties: true
-            type: object
+            $ref: '#/definitions/handlers.StockDoc'
         "400":
-          description: invalid request
+          description: invalid input
           schema:
-            type: string
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
-          description: unauthorized
+          description: Unauthorized
           schema:
-            type: string
-        "500":
-          description: internal server error
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
           schema:
-            type: string
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - BearerAuth: []
-      summary: Update product stock
+      summary: Set product stock
       tags:
       - inventory-service
   /api/orders:
     get:
-      description: Retrieves a paginated list of the user's orders
+      description: Retrieves a paginated list of the user's orders (newest first)
+        including their items
       parameters:
       - default: 1
         description: Page number
@@ -308,7 +569,7 @@ paths:
         name: page
         type: integer
       - default: 10
-        description: Items per page
+        description: Items per page (max 100)
         in: query
         name: limit
         type: integer
@@ -318,39 +579,46 @@ paths:
         "200":
           description: OK
           schema:
-            additionalProperties: true
-            type: object
+            $ref: '#/definitions/handlers.OrderListDoc'
         "401":
-          description: unauthorized
+          description: Unauthorized
           schema:
-            type: string
-        "500":
-          description: internal server error
-          schema:
-            type: string
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - BearerAuth: []
       summary: List user's orders
       tags:
       - order-service
     post:
-      description: Creates a new order from the user's current cart
+      consumes:
+      - application/json
+      description: 'Checks out the user''s cart: prices are re-read from the catalogue,
+        stock is reserved, the cart is cleared and a pending payment is created'
+      parameters:
+      - description: Optional shipping address
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/handlers.CreateOrderRequest'
       produces:
       - application/json
       responses:
         "201":
           description: Created
           schema:
-            additionalProperties: true
-            type: object
+            $ref: '#/definitions/handlers.OrderDoc'
         "400":
-          description: bad request
+          description: cart is empty
           schema:
-            type: string
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
-          description: unauthorized
+          description: Unauthorized
           schema:
-            type: string
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: insufficient stock / product unavailable
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Create a new order
@@ -358,7 +626,7 @@ paths:
       - order-service
   /api/orders/{id}:
     get:
-      description: Retrieves order details by its unique identifier
+      description: Retrieves one of the user's orders (admins can read any order)
       parameters:
       - description: Order ID
         in: path
@@ -371,28 +639,110 @@ paths:
         "200":
           description: OK
           schema:
-            additionalProperties: true
-            type: object
+            $ref: '#/definitions/handlers.OrderDoc'
         "401":
-          description: unauthorized
+          description: Unauthorized
           schema:
-            type: string
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: order not found
           schema:
-            type: string
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Get order by ID
+      tags:
+      - order-service
+  /api/orders/{id}/cancel:
+    post:
+      description: Cancels one of the user's pending or confirmed orders and releases
+        its stock
+      parameters:
+      - description: Order ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.OrderDoc'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: order not found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: order can no longer be cancelled
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Cancel my order
+      tags:
+      - order-service
+  /api/orders/{id}/status:
+    put:
+      consumes:
+      - application/json
+      description: 'Moves an order through its lifecycle: pending→confirmed|cancelled,
+        confirmed→shipped|cancelled, shipped→delivered. Shipping consumes reserved
+        stock; cancelling releases it (Admin only)'
+      parameters:
+      - description: Order ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: New status
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.UpdateOrderStatusRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.OrderDoc'
+        "400":
+          description: unknown status
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: invalid status transition
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Update order status
       tags:
       - order-service
   /api/payments:
     post:
       consumes:
       - application/json
-      description: Initiates a payment for the specified order
+      description: 'Returns the pending payment for one of the user''s orders, creating
+        it if needed. Idempotent: an order has exactly one payment and its amount
+        is the order total'
       parameters:
-      - description: Payment data
+      - description: Order to pay
         in: body
         name: request
         required: true
@@ -404,30 +754,35 @@ paths:
         "201":
           description: Created
           schema:
-            additionalProperties: true
-            type: object
+            $ref: '#/definitions/handlers.PaymentDoc'
         "400":
-          description: invalid request
+          description: Bad Request
           schema:
-            type: string
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
-          description: unauthorized
+          description: Unauthorized
           schema:
-            type: string
-        "500":
-          description: internal server error
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: order not found
           schema:
-            type: string
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: order is cancelled
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - BearerAuth: []
-      summary: Create a payment
+      summary: Get or create the payment for an order
       tags:
       - payment-service
   /api/payments/{id}/status:
     put:
       consumes:
       - application/json
-      description: Updates the status of a payment (internal use)
+      description: Settles a pending payment. "completed" confirms the order; "failed"
+        cancels the order and releases its stock (Admin only; stands in for a payment-provider
+        webhook)
       parameters:
       - description: Payment ID
         in: path
@@ -446,20 +801,23 @@ paths:
         "200":
           description: OK
           schema:
-            additionalProperties: true
-            type: object
+            $ref: '#/definitions/handlers.PaymentDoc'
         "400":
-          description: invalid request
+          description: invalid status
           schema:
-            type: string
-        "401":
-          description: unauthorized
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
           schema:
-            type: string
-        "500":
-          description: internal server error
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
           schema:
-            type: string
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: invalid transition / order cannot be confirmed
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Update payment status
@@ -467,7 +825,8 @@ paths:
       - payment-service
   /api/payments/order/{orderId}:
     get:
-      description: Retrieves payment details for a specific order
+      description: Retrieves the payment of one of the user's orders (admins can read
+        any payment)
       parameters:
       - description: Order ID
         in: path
@@ -480,16 +839,15 @@ paths:
         "200":
           description: OK
           schema:
-            additionalProperties: true
-            type: object
+            $ref: '#/definitions/handlers.PaymentDoc'
         "401":
-          description: unauthorized
+          description: Unauthorized
           schema:
-            type: string
+            $ref: '#/definitions/handlers.ErrorResponse'
         "404":
           description: payment not found
           schema:
-            type: string
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Get payment by order ID
@@ -497,7 +855,8 @@ paths:
       - payment-service
   /api/products:
     get:
-      description: Retrieves a paginated list of products from the catalog
+      description: Retrieves a paginated list of active products, newest first. Stock
+        is the live available quantity.
       parameters:
       - default: 1
         description: Page number
@@ -505,7 +864,7 @@ paths:
         name: page
         type: integer
       - default: 10
-        description: Items per page
+        description: Items per page (max 100)
         in: query
         name: limit
         type: integer
@@ -515,19 +874,19 @@ paths:
         "200":
           description: OK
           schema:
-            additionalProperties: true
-            type: object
+            $ref: '#/definitions/handlers.ProductListDoc'
         "500":
-          description: internal server error
+          description: Internal Server Error
           schema:
-            type: string
+            $ref: '#/definitions/handlers.ErrorResponse'
       summary: List all products
       tags:
       - product-service
     post:
       consumes:
       - application/json
-      description: Creates a new product in the catalog (Admin only)
+      description: Creates a product and initialises its inventory with the given
+        stock (Admin only)
       parameters:
       - description: Product data
         in: body
@@ -541,24 +900,28 @@ paths:
         "201":
           description: Created
           schema:
-            additionalProperties: true
-            type: object
+            $ref: '#/definitions/handlers.ProductDoc'
         "400":
-          description: invalid request
+          description: invalid input
           schema:
-            type: string
+            $ref: '#/definitions/handlers.ErrorResponse'
         "401":
-          description: unauthorized
+          description: Unauthorized
           schema:
-            type: string
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: admin access required
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Create a new product
       tags:
       - product-service
   /api/products/{id}:
-    get:
-      description: Retrieves product details by its unique identifier
+    delete:
+      description: 'Soft-deletes a product: it disappears from the catalogue and can
+        no longer be bought; past orders are unaffected (Admin only)'
       parameters:
       - description: Product ID
         in: path
@@ -571,17 +934,103 @@ paths:
         "200":
           description: OK
           schema:
-            additionalProperties: true
-            type: object
+            $ref: '#/definitions/handlers.SuccessDoc'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Delete a product
+      tags:
+      - product-service
+    get:
+      description: Retrieves an active product by its ID. Stock is the live available
+        quantity.
+      parameters:
+      - description: Product ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.ProductDoc'
         "404":
           description: product not found
           schema:
-            type: string
+            $ref: '#/definitions/handlers.ErrorResponse'
       summary: Get a product by ID
       tags:
       - product-service
-schemes:
-- https
+    put:
+      consumes:
+      - application/json
+      description: Partially updates a product; omitted fields are unchanged. If stock
+        is given, the available inventory is set to it (Admin only)
+      parameters:
+      - description: Product ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Fields to change
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.UpdateProductRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.ProductDoc'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Update a product
+      tags:
+      - product-service
+  /api/users/me:
+    get:
+      description: Returns the profile of the authenticated user
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.UserDoc'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Get my profile
+      tags:
+      - user-service
 securityDefinitions:
   BearerAuth:
     description: Enter your JWT token with the `Bearer ` prefix, e.g. `Bearer eyJhbGciOiJIUzI1NiIs...`

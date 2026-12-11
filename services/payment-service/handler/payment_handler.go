@@ -2,10 +2,13 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"log"
+	"time"
 
 	"github.com/ayushdevani/forgecart/gen"
 	"github.com/ayushdevani/forgecart/pkg/kafka"
+	"github.com/ayushdevani/forgecart/services/payment-service/repository"
 	"github.com/ayushdevani/forgecart/services/payment-service/service"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -33,13 +36,11 @@ func NewPaymentHandler(svc *service.PaymentService, addrs ServiceAddresses, prod
 	if err != nil {
 		return nil, err
 	}
-
 	orderConn, err := grpc.NewClient(addrs.Order, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		userConn.Close()
 		return nil, err
 	}
-
 	return &PaymentHandler{
 		svc:         svc,
 		producer:    producer,
@@ -51,100 +52,137 @@ func NewPaymentHandler(svc *service.PaymentService, addrs ServiceAddresses, prod
 }
 
 func (h *PaymentHandler) Close() error {
-	if h.userConn != nil {
-		h.userConn.Close()
-	}
-	if h.orderConn != nil {
-		h.orderConn.Close()
-	}
+	h.userConn.Close()
+	h.orderConn.Close()
 	return nil
 }
 
-func (h *PaymentHandler) getUserEmail(ctx context.Context, userID string) string {
-	user, err := h.userClient.GetUser(ctx, &gen.GetUserRequest{Id: userID})
-	if err != nil {
-		log.Printf("Failed to fetch user email: %v", err)
-		return ""
+func toStatus(err error) error {
+	if s, ok := status.FromError(err); ok && s.Code() != codes.Unknown {
+		return err
 	}
-	return user.Email
+	switch {
+	case errors.Is(err, service.ErrInvalidInput):
+		return status.Error(codes.InvalidArgument, err.Error())
+	case errors.Is(err, service.ErrPaymentNotFound):
+		return status.Error(codes.NotFound, "payment not found")
+	case errors.Is(err, service.ErrInvalidTransition):
+		return status.Error(codes.FailedPrecondition, err.Error())
+	case errors.Is(err, service.ErrConcurrentUpdate):
+		return status.Error(codes.Aborted, err.Error())
+	default:
+		log.Printf("internal error: %v", err)
+		return status.Error(codes.Internal, "internal error")
+	}
 }
 
-func (h *PaymentHandler) confirmOrder(ctx context.Context, orderID string) {
-	_, err := h.orderClient.UpdateOrderStatus(ctx, &gen.UpdateOrderStatusRequest{
-		Id:     orderID,
-		Status: "confirmed",
-	})
-	if err != nil {
-		log.Printf("Failed to confirm order %s: %v", orderID, err)
-	}
-}
-
-func (h *PaymentHandler) CreatePayment(ctx context.Context, req *gen.CreatePaymentRequest) (*gen.Payment, error) {
-	payment, err := h.svc.Create(ctx, req.OrderId, req.UserId, req.Amount)
-	if err != nil {
-		return nil, status.Error(codes.Internal, err.Error())
-	}
-
+func toProto(p *repository.Payment) *gen.Payment {
 	return &gen.Payment{
-		Id:        payment.ID,
-		OrderId:   payment.OrderID,
-		UserId:    payment.UserID,
-		Amount:    payment.Amount,
-		Status:    payment.Status,
-		CreatedAt: payment.CreatedAt.Format("2006-01-02T15:04:05Z"),
-	}, nil
+		Id:        p.ID,
+		OrderId:   p.OrderID,
+		UserId:    p.UserID,
+		Amount:    p.Amount,
+		Status:    p.Status,
+		CreatedAt: p.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
+	}
+}
+
+func (h *PaymentHandler) publish(eventType string, p *repository.Payment) {
+	if h.producer == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		email := ""
+		if user, err := h.userClient.GetUser(ctx, &gen.GetUserRequest{Id: p.UserID}); err == nil {
+			email = user.Email
+		} else {
+			log.Printf("Failed to fetch user email: %v", err)
+		}
+		if err := h.producer.Publish(ctx, eventType, map[string]interface{}{
+			"payment_id": p.ID,
+			"order_id":   p.OrderID,
+			"user_id":    p.UserID,
+			"email":      email,
+			"amount":     p.Amount,
+			"status":     p.Status,
+		}); err != nil {
+			log.Printf("Failed to publish %s for payment %s: %v", eventType, p.ID, err)
+		}
+	}()
+}
+
+// CreatePayment returns the order's payment, creating a pending one if needed.
+// The order must exist, belong to the caller and not be cancelled; the amount
+// is always the order total (the request amount is ignored).
+func (h *PaymentHandler) CreatePayment(ctx context.Context, req *gen.CreatePaymentRequest) (*gen.Payment, error) {
+	if req.OrderId == "" || req.UserId == "" {
+		return nil, status.Error(codes.InvalidArgument, "order_id and user_id are required")
+	}
+	order, err := h.orderClient.GetOrder(ctx, &gen.GetOrderRequest{Id: req.OrderId})
+	if status.Code(err) == codes.NotFound || (err == nil && order.UserId != req.UserId) {
+		return nil, status.Error(codes.NotFound, "order not found")
+	}
+	if err != nil {
+		return nil, status.Errorf(codes.Unavailable, "order service unavailable: %s", status.Convert(err).Message())
+	}
+	if order.Status == "cancelled" {
+		return nil, status.Error(codes.FailedPrecondition, "order is cancelled")
+	}
+
+	payment, err := h.svc.Create(ctx, order.Id, order.UserId, order.Total)
+	if err != nil {
+		return nil, toStatus(err)
+	}
+	return toProto(payment), nil
 }
 
 func (h *PaymentHandler) GetPayment(ctx context.Context, req *gen.GetPaymentRequest) (*gen.Payment, error) {
 	payment, err := h.svc.GetByOrderID(ctx, req.OrderId)
 	if err != nil {
-		if err == service.ErrPaymentNotFound {
-			return nil, status.Error(codes.NotFound, "payment not found")
-		}
-		return nil, status.Error(codes.Internal, err.Error())
+		return nil, toStatus(err)
 	}
-
-	return &gen.Payment{
-		Id:        payment.ID,
-		OrderId:   payment.OrderID,
-		UserId:    payment.UserID,
-		Amount:    payment.Amount,
-		Status:    payment.Status,
-		CreatedAt: payment.CreatedAt.Format("2006-01-02T15:04:05Z"),
-	}, nil
+	return toProto(payment), nil
 }
 
+// UpdatePaymentStatus moves a pending payment to completed (which confirms the
+// order) or failed (which cancels the order and releases its stock).
 func (h *PaymentHandler) UpdatePaymentStatus(ctx context.Context, req *gen.UpdatePaymentStatusRequest) (*gen.Payment, error) {
-	payment, err := h.svc.UpdateStatus(ctx, req.Id, req.Status)
+	payment, err := h.svc.GetByID(ctx, req.Id)
 	if err != nil {
-		return nil, status.Error(codes.Internal, err.Error())
+		return nil, toStatus(err)
+	}
+	if err := service.ValidateTransition(payment.Status, req.Status); err != nil {
+		return nil, toStatus(err)
+	}
+	if payment.Status == req.Status {
+		return toProto(payment), nil
 	}
 
-	// When payment completed, confirm the order
-	if req.Status == "completed" {
-		go h.confirmOrder(context.Background(), payment.OrderID)
-
-		// Publish payment.completed event
-		if h.producer != nil {
-			go func() {
-				email := h.getUserEmail(context.Background(), payment.UserID)
-				h.producer.Publish(context.Background(), "payment.completed", map[string]interface{}{
-					"payment_id": payment.ID,
-					"order_id":   payment.OrderID,
-					"user_id":    payment.UserID,
-					"email":      email,
-					"amount":     payment.Amount,
-				})
-			}()
+	if req.Status == service.StatusCompleted {
+		// Confirm the order first: if it can no longer be confirmed (e.g. it was
+		// cancelled) the payment must not be marked completed.
+		if _, err := h.orderClient.UpdateOrderStatus(ctx, &gen.UpdateOrderStatusRequest{Id: payment.OrderID, Status: "confirmed"}); err != nil {
+			st := status.Convert(err)
+			if st.Code() == codes.FailedPrecondition {
+				return nil, status.Errorf(codes.FailedPrecondition, "order cannot be confirmed: %s", st.Message())
+			}
+			return nil, status.Errorf(codes.Unavailable, "order service unavailable: %s", st.Message())
 		}
 	}
 
-	return &gen.Payment{
-		Id:        payment.ID,
-		OrderId:   payment.OrderID,
-		UserId:    payment.UserID,
-		Amount:    payment.Amount,
-		Status:    payment.Status,
-		CreatedAt: payment.CreatedAt.Format("2006-01-02T15:04:05Z"),
-	}, nil
+	if err := h.svc.SetStatus(ctx, payment, req.Status); err != nil {
+		return nil, toStatus(err)
+	}
+
+	if req.Status == service.StatusFailed {
+		if _, err := h.orderClient.UpdateOrderStatus(ctx, &gen.UpdateOrderStatusRequest{Id: payment.OrderID, Status: "cancelled"}); err != nil {
+			log.Printf("Failed to cancel order %s after payment failure: %v", payment.OrderID, err)
+		}
+		h.publish("payment.failed", payment)
+	} else {
+		h.publish("payment.completed", payment)
+	}
+	return toProto(payment), nil
 }

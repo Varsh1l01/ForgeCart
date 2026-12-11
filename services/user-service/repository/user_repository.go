@@ -2,10 +2,21 @@ package repository
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/ayushdevani/forgecart/pkg/migrate"
+)
+
+var (
+	ErrNotFound  = errors.New("not found")
+	ErrDuplicate = errors.New("duplicate")
 )
 
 type User struct {
@@ -30,42 +41,53 @@ func NewUserRepository(dbURL string) (*UserRepository, error) {
 	return &UserRepository{pool: pool}, nil
 }
 
+func (r *UserRepository) Migrate(ctx context.Context, fsys fs.FS) error {
+	return migrate.Run(ctx, r.pool.Exec, fsys)
+}
+
 func (r *UserRepository) Create(ctx context.Context, user *User) error {
 	user.ID = uuid.New().String()
-	user.CreatedAt = time.Now()
+	user.CreatedAt = time.Now().UTC()
 
 	_, err := r.pool.Exec(ctx, `
 		INSERT INTO users (id, email, password, first_name, last_name, role, created_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)
 	`, user.ID, user.Email, user.Password, user.FirstName, user.LastName, user.Role, user.CreatedAt)
 
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" { // unique_violation
+		return ErrDuplicate
+	}
 	return err
 }
 
-func (r *UserRepository) GetByEmail(ctx context.Context, email string) (*User, error) {
+func (r *UserRepository) scanOne(row pgx.Row) (*User, error) {
 	var user User
-	err := r.pool.QueryRow(ctx, `
-		SELECT id, email, password, first_name, last_name, role, created_at
-		FROM users WHERE email = $1
-	`, email).Scan(&user.ID, &user.Email, &user.Password, &user.FirstName, &user.LastName, &user.Role, &user.CreatedAt)
-
+	err := row.Scan(&user.ID, &user.Email, &user.Password, &user.FirstName, &user.LastName, &user.Role, &user.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
 	if err != nil {
 		return nil, err
 	}
 	return &user, nil
 }
 
+func (r *UserRepository) GetByEmail(ctx context.Context, email string) (*User, error) {
+	return r.scanOne(r.pool.QueryRow(ctx, `
+		SELECT id, email, password, first_name, last_name, role, created_at
+		FROM users WHERE email = $1
+	`, email))
+}
+
 func (r *UserRepository) GetByID(ctx context.Context, id string) (*User, error) {
-	var user User
-	err := r.pool.QueryRow(ctx, `
+	if _, err := uuid.Parse(id); err != nil {
+		return nil, ErrNotFound
+	}
+	return r.scanOne(r.pool.QueryRow(ctx, `
 		SELECT id, email, password, first_name, last_name, role, created_at
 		FROM users WHERE id = $1
-	`, id).Scan(&user.ID, &user.Email, &user.Password, &user.FirstName, &user.LastName, &user.Role, &user.CreatedAt)
-
-	if err != nil {
-		return nil, err
-	}
-	return &user, nil
+	`, id))
 }
 
 func (r *UserRepository) Close() {

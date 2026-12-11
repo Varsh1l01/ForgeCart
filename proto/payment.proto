@@ -13,13 +13,14 @@ message Payment {
   string order_id = 2;
   string user_id = 3;
   double amount = 4;
-  string status = 5; // pending, succeeded, failed
+  string status = 5; // pending, completed, failed
   string created_at = 6;
 }
 
 message CreatePaymentRequest {
   string order_id = 1;
   string user_id = 2;
+  // Deprecated: ignored. The amount is always taken from the order total.
   double amount = 3;
 }
 
@@ -27,5 +28,5 @@ message GetPaymentRequest { string order_id = 1; }
 
 message UpdatePaymentStatusRequest {
   string id = 1;
-  string status = 2;
+  string status = 2; // completed or failed
 }

@@ -3,6 +3,7 @@ module github.com/ayushdevani/forgecart/services/inventory-service
 go 1.24.0
 
 require (
+	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.8.0
 	google.golang.org/grpc v1.78.0
 )

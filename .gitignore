@@ -4,3 +4,5 @@
 
 *.log
 
+# machine-specific overrides (e.g. remapped host ports)
+docker-compose.override.yml

@@ -3,13 +3,35 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/ayushdevani/forgecart/services/payment-service/repository"
 )
 
 var (
-	ErrPaymentNotFound = errors.New("payment not found")
+	ErrPaymentNotFound   = errors.New("payment not found")
+	ErrInvalidInput      = errors.New("invalid input")
+	ErrInvalidTransition = errors.New("invalid payment status transition")
+	ErrConcurrentUpdate  = errors.New("payment was modified concurrently, retry")
 )
+
+const (
+	StatusPending   = "pending"
+	StatusCompleted = "completed"
+	StatusFailed    = "failed"
+)
+
+// ValidateTransition checks a payment status change. Only pending payments
+// can be completed or failed; repeating the current status is allowed (no-op).
+func ValidateTransition(from, to string) error {
+	if to != StatusCompleted && to != StatusFailed {
+		return fmt.Errorf("%w: status must be %q or %q", ErrInvalidInput, StatusCompleted, StatusFailed)
+	}
+	if from == to || from == StatusPending {
+		return nil
+	}
+	return fmt.Errorf("%w: %s -> %s", ErrInvalidTransition, from, to)
+}
 
 type PaymentService struct {
 	repo *repository.PaymentRepository
@@ -19,31 +41,36 @@ func NewPaymentService(repo *repository.PaymentRepository) *PaymentService {
 	return &PaymentService{repo: repo}
 }
 
+func mapErr(err error) error {
+	switch {
+	case errors.Is(err, repository.ErrNotFound):
+		return ErrPaymentNotFound
+	case errors.Is(err, repository.ErrStatusConflict):
+		return ErrConcurrentUpdate
+	}
+	return err
+}
+
+// Create returns the order's payment, creating a pending one for amount if needed.
 func (s *PaymentService) Create(ctx context.Context, orderID, userID string, amount float64) (*repository.Payment, error) {
-	payment := &repository.Payment{
-		OrderID: orderID,
-		UserID:  userID,
-		Amount:  amount,
-	}
-
-	if err := s.repo.Create(ctx, payment); err != nil {
-		return nil, err
-	}
-
-	return payment, nil
+	p, err := s.repo.CreateIfAbsent(ctx, orderID, userID, amount)
+	return p, mapErr(err)
 }
 
 func (s *PaymentService) GetByOrderID(ctx context.Context, orderID string) (*repository.Payment, error) {
-	payment, err := s.repo.GetByOrderID(ctx, orderID)
-	if err != nil {
-		return nil, ErrPaymentNotFound
-	}
-	return payment, nil
+	p, err := s.repo.GetByOrderID(ctx, orderID)
+	return p, mapErr(err)
 }
 
-func (s *PaymentService) UpdateStatus(ctx context.Context, id, status string) (*repository.Payment, error) {
-	if err := s.repo.UpdateStatus(ctx, id, status); err != nil {
-		return nil, err
+func (s *PaymentService) GetByID(ctx context.Context, id string) (*repository.Payment, error) {
+	p, err := s.repo.GetByID(ctx, id)
+	return p, mapErr(err)
+}
+
+func (s *PaymentService) SetStatus(ctx context.Context, p *repository.Payment, status string) error {
+	if err := s.repo.UpdateStatus(ctx, p.ID, p.Status, status); err != nil {
+		return mapErr(err)
 	}
-	return s.repo.GetByID(ctx, id)
+	p.Status = status
+	return nil
 }

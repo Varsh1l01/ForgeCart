@@ -1,10 +1,12 @@
 package handlers
 
 import (
-	"encoding/json"
 	"net/http"
 
 	"github.com/ayushdevani/forgecart/gen"
+	"github.com/ayushdevani/forgecart/pkg/middleware"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // RegisterRequest represents the registration payload
@@ -23,22 +25,21 @@ type LoginRequest struct {
 
 // Register godoc
 // @Summary      Register a new user
-// @Description  Creates a new user account in the system
+// @Description  Creates a customer account (or an admin account if the e-mail is listed in ADMIN_EMAILS) and returns a JWT valid for 24 hours. Password must be 8-72 characters.
 // @Tags         user-service
 // @Accept       json
 // @Produce      json
 // @Param        request body RegisterRequest true "User registration data"
-// @Success      200  {object}  map[string]interface{}
-// @Failure      400  {string}  string "invalid request"
+// @Success      201  {object}  AuthResponseDoc
+// @Failure      400  {object}  ErrorResponse "invalid input"
+// @Failure      409  {object}  ErrorResponse "user already exists"
 // @Router       /api/auth/register [post]
 func Register(client gen.UserServiceClient) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req RegisterRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, "invalid request", http.StatusBadRequest)
+		if !decodeJSON(w, r, &req, false) {
 			return
 		}
-
 		resp, err := client.Register(r.Context(), &gen.RegisterRequest{
 			Email:     req.Email,
 			Password:  req.Password,
@@ -46,12 +47,10 @@ func Register(client gen.UserServiceClient) http.HandlerFunc {
 			LastName:  req.LastName,
 		})
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			writeGRPCError(w, err)
 			return
 		}
-
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(resp)
+		writeProto(w, http.StatusCreated, resp)
 	}
 }
 
@@ -62,27 +61,45 @@ func Register(client gen.UserServiceClient) http.HandlerFunc {
 // @Accept       json
 // @Produce      json
 // @Param        request body LoginRequest true "User login credentials"
-// @Success      200  {object}  map[string]interface{}
-// @Failure      401  {string}  string "invalid credentials"
+// @Success      200  {object}  AuthResponseDoc
+// @Failure      400  {object}  ErrorResponse "invalid request body"
+// @Failure      401  {object}  ErrorResponse "invalid credentials"
 // @Router       /api/auth/login [post]
 func Login(client gen.UserServiceClient) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req LoginRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, "invalid request", http.StatusBadRequest)
+		if !decodeJSON(w, r, &req, false) {
 			return
 		}
-
-		resp, err := client.Login(r.Context(), &gen.LoginRequest{
-			Email:    req.Email,
-			Password: req.Password,
-		})
+		resp, err := client.Login(r.Context(), &gen.LoginRequest{Email: req.Email, Password: req.Password})
 		if err != nil {
-			http.Error(w, "invalid credentials", http.StatusUnauthorized)
+			if status.Code(err) == codes.Unauthenticated {
+				writeError(w, http.StatusUnauthorized, "invalid credentials")
+				return
+			}
+			writeGRPCError(w, err)
 			return
 		}
+		writeProto(w, http.StatusOK, resp)
+	}
+}
 
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(resp)
+// Me godoc
+// @Summary      Get my profile
+// @Description  Returns the profile of the authenticated user
+// @Tags         user-service
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200  {object}  UserDoc
+// @Failure      401  {object}  ErrorResponse
+// @Router       /api/users/me [get]
+func Me(client gen.UserServiceClient) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		resp, err := client.GetUser(r.Context(), &gen.GetUserRequest{Id: middleware.GetUserID(r.Context())})
+		if err != nil {
+			writeGRPCError(w, err)
+			return
+		}
+		writeProto(w, http.StatusOK, resp)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"net/smtp"
+	"strings"
 
 	"github.com/ayushdevani/forgecart/pkg/config"
 )
@@ -25,12 +26,16 @@ func NewEmailService() *EmailService {
 		port:     config.GetEnv("SMTP_PORT", "587"),
 		username: config.GetEnv("SMTP_USERNAME", ""),
 		password: config.GetEnv("SMTP_PASSWORD", ""),
-		from:     config.GetEnv("SMTP_FROM", "noreply@forgecart.com"),
+		from:     config.GetEnv("SMTP_FROM", config.GetEnv("EMAIL_FROM", "noreply@forgecart.com")),
 		enabled:  enabled,
 	}
 }
 
 func (s *EmailService) Send(to, subject, body string) error {
+	if strings.TrimSpace(to) == "" {
+		log.Printf("[EMAIL] Skipped %q: recipient address unknown", subject)
+		return nil
+	}
 	if !s.enabled {
 		// Log instead of sending when SMTP is disabled
 		log.Printf("[EMAIL] To: %s | Subject: %s | Body: %s", to, subject, body)
@@ -60,11 +65,11 @@ The ForgeCart Team`, firstName)
 }
 
 func (s *EmailService) SendOrderConfirmation(email, orderID string, total float64) error {
-	subject := fmt.Sprintf("Order Confirmed #%s", orderID)
-	body := fmt.Sprintf(`Your order has been confirmed!
+	subject := fmt.Sprintf("Order Received #%s", orderID)
+	body := fmt.Sprintf(`We've received your order!
 Order ID: %s
 Total: $%.2f
-We'll notify you when your order ships.
+Your order will be confirmed once payment is completed. We'll notify you when it ships.
 Thank you for shopping with ForgeCart!`, orderID, total)
 
 	return s.Send(email, subject, body)
@@ -90,6 +95,18 @@ Amount: $%.2f
 Thank you for your purchase!
 
 The ForgeCart Team`, paymentID, orderID, amount)
+
+	return s.Send(email, subject, body)
+}
+
+func (s *EmailService) SendPaymentFailed(email, orderID string, amount float64) error {
+	subject := "Payment Failed - ForgeCart"
+	body := fmt.Sprintf(`Unfortunately your payment could not be completed.
+Order ID: %s
+Amount: $%.2f
+The order has been cancelled and no money was taken. You can place the order again at any time.
+
+The ForgeCart Team`, orderID, amount)
 
 	return s.Send(email, subject, body)
 }

@@ -1,12 +1,15 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -24,19 +27,19 @@ import (
 )
 
 // @title           ForgeCart API
-// @version         1.0
+// @version         1.1
 // @description     E-commerce microservices backend API. This gateway routes requests to individual microservices via gRPC.
 // @description
 // @description     ## Architecture
 // @description     - **user-service**: Authentication and user management
 // @description     - **product-service**: Product catalog management
 // @description     - **cart-service**: Shopping cart operations
-// @description     - **order-service**: Order processing
+// @description     - **order-service**: Order processing (checkout orchestration)
 // @description     - **payment-service**: Payment processing
-// @description     - **inventory-service**: Stock management
+// @description     - **inventory-service**: Stock management (reserve / release / commit)
+// @description
+// @description     Errors are returned as `{"error": "message"}`.
 
-// @host            shop.launch-pad.dev
-// @schemes         https
 // @BasePath        /
 
 // @securityDefinitions.apikey BearerAuth
@@ -48,119 +51,149 @@ func main() {
 	port := config.GetEnv("API_GATEWAY_PORT", "8080")
 	jwtSecret := config.GetEnv("JWT_SECRET", "super-secret-jwt-key")
 
-	userConn := mustConnect(config.GetEnv("USER_SERVICE_ADDR", "localhost:50051"))
-	productConn := mustConnect(config.GetEnv("PRODUCT_SERVICE_ADDR", "localhost:50052"))
-	cartConn := mustConnect(config.GetEnv("CART_SERVICE_ADDR", "localhost:50053"))
-	orderConn := mustConnect(config.GetEnv("ORDER_SERVICE_ADDR", "localhost:50054"))
-	paymentConn := mustConnect(config.GetEnv("PAYMENT_SERVICE_ADDR", "localhost:50055"))
-	inventoryConn := mustConnect(config.GetEnv("INVENTORY_SERVICE_ADDR", "localhost:50056"))
-
-	defer userConn.Close()
-	defer productConn.Close()
-	defer cartConn.Close()
-	defer orderConn.Close()
-	defer paymentConn.Close()
-	defer inventoryConn.Close()
-
-	clients := &handlers.Clients{
-		User:      gen.NewUserServiceClient(userConn),
-		Product:   gen.NewProductServiceClient(productConn),
-		Cart:      gen.NewCartServiceClient(cartConn),
-		Order:     gen.NewOrderServiceClient(orderConn),
-		Payment:   gen.NewPaymentServiceClient(paymentConn),
-		Inventory: gen.NewInventoryServiceClient(inventoryConn),
+	if len(os.Args) > 1 && os.Args[1] == "-healthcheck" {
+		resp, err := http.Get("http://localhost:" + port + "/health")
+		if err != nil || resp.StatusCode != http.StatusOK {
+			os.Exit(1)
+		}
+		os.Exit(0)
 	}
 
+	var conns []*grpc.ClientConn
+	connect := func(env, def string) *grpc.ClientConn {
+		addr := config.GetEnv(env, def)
+		conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+		if err != nil {
+			log.Fatalf("Failed to create client for %s: %v", addr, err)
+		}
+		log.Printf("Using %s at %s", env, addr)
+		conns = append(conns, conn)
+		return conn
+	}
+
+	c := &handlers.Clients{
+		User:      gen.NewUserServiceClient(connect("USER_SERVICE_ADDR", "localhost:50051")),
+		Product:   gen.NewProductServiceClient(connect("PRODUCT_SERVICE_ADDR", "localhost:50052")),
+		Cart:      gen.NewCartServiceClient(connect("CART_SERVICE_ADDR", "localhost:50053")),
+		Order:     gen.NewOrderServiceClient(connect("ORDER_SERVICE_ADDR", "localhost:50054")),
+		Payment:   gen.NewPaymentServiceClient(connect("PAYMENT_SERVICE_ADDR", "localhost:50055")),
+		Inventory: gen.NewInventoryServiceClient(connect("INVENTORY_SERVICE_ADDR", "localhost:50056")),
+	}
+	defer func() {
+		for _, conn := range conns {
+			conn.Close()
+		}
+	}()
+
 	r := chi.NewRouter()
+	r.Use(middleware.RequestID)
+	r.Use(middleware.RealIP)
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
-	r.Use(corsMiddleware)
+	r.Use(corsMiddleware(strings.Split(config.GetEnv("CORS_ORIGINS", "*"), ",")))
 
 	r.Get("/health", health.Handler("api-gateway"))
+	r.Get("/swagger/*", httpSwagger.Handler(httpSwagger.URL("/swagger/doc.json")))
 
-	// Swagger UI
-	r.Get("/swagger/*", httpSwagger.Handler(
-		httpSwagger.URL("/swagger/doc.json"),
-	))
+	// Public routes
+	r.Post("/api/auth/register", handlers.Register(c.User))
+	r.Post("/api/auth/login", handlers.Login(c.User))
+	r.Get("/api/products", handlers.ListProducts(c.Product, c.Inventory))
+	r.Get("/api/products/{id}", handlers.GetProduct(c.Product, c.Inventory))
+	r.Get("/api/inventory/{productId}", handlers.GetStock(c.Inventory))
 
-	// Auth
-	r.Post("/api/auth/register", handlers.Register(clients.User))
-	r.Post("/api/auth/login", handlers.Login(clients.User))
-
-	r.Get("/api/products", handlers.ListProducts(clients.Product))
-	r.Get("/api/products/{id}", handlers.GetProduct(clients.Product))
-
-	// Inventory
-	r.Get("/api/inventory/{productId}", handlers.GetStock(clients.Inventory))
-
-	// Protected routes
+	// Authenticated routes
 	r.Group(func(r chi.Router) {
 		r.Use(authMw.Auth(jwtSecret))
 
-		// Cart
-		r.Get("/api/cart", handlers.GetCart(clients.Cart))
-		r.Post("/api/cart/items", handlers.AddToCart(clients.Cart))
-		r.Delete("/api/cart/items/{productId}", handlers.RemoveFromCart(clients.Cart))
+		r.Get("/api/users/me", handlers.Me(c.User))
 
-		// Orders
-		r.Post("/api/orders", handlers.CreateOrder(clients.Order))
-		r.Get("/api/orders", handlers.ListOrders(clients.Order))
-		r.Get("/api/orders/{id}", handlers.GetOrder(clients.Order))
+		r.Get("/api/cart", handlers.GetCart(c.Cart))
+		r.Delete("/api/cart", handlers.ClearCart(c.Cart))
+		r.Post("/api/cart/items", handlers.AddToCart(c.Cart))
+		r.Delete("/api/cart/items/{productId}", handlers.RemoveFromCart(c.Cart))
 
-		r.Post("/api/payments", handlers.CreatePayment(clients.Payment))
-		r.Get("/api/payments/order/{orderId}", handlers.GetPayment(clients.Payment))
+		r.Post("/api/orders", handlers.CreateOrder(c.Order))
+		r.Get("/api/orders", handlers.ListOrders(c.Order))
+		r.Get("/api/orders/{id}", handlers.GetOrder(c.Order))
+		r.Post("/api/orders/{id}/cancel", handlers.CancelOrder(c.Order))
+
+		r.Post("/api/payments", handlers.CreatePayment(c.Payment))
+		r.Get("/api/payments/order/{orderId}", handlers.GetPayment(c.Payment))
+
+		// Admin-only routes
+		r.Group(func(r chi.Router) {
+			r.Use(authMw.RequireAdmin)
+
+			r.Post("/api/products", handlers.CreateProduct(c.Product, c.Inventory))
+			r.Put("/api/products/{id}", handlers.UpdateProduct(c.Product, c.Inventory))
+			r.Delete("/api/products/{id}", handlers.DeleteProduct(c.Product))
+			r.Put("/api/inventory/{productId}", handlers.UpdateStock(c.Inventory))
+			r.Put("/api/orders/{id}/status", handlers.UpdateOrderStatus(c.Order))
+			r.Put("/api/payments/{id}/status", handlers.UpdatePaymentStatus(c.Payment))
+		})
 	})
 
-	// Admin-only routes
-	r.Group(func(r chi.Router) {
-		r.Use(authMw.Auth(jwtSecret))
-		r.Use(authMw.RequireAdmin)
-
-		r.Post("/api/products", handlers.CreateProduct(clients.Product))
-	})
+	srv := &http.Server{
+		Addr:              ":" + port,
+		Handler:           r,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
 
 	go func() {
-		sigChan := make(chan os.Signal, 1)
-		signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
-		<-sigChan
+		sig := make(chan os.Signal, 1)
+		signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
+		<-sig
 		log.Println("Shutting down API Gateway...")
-		os.Exit(0)
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(ctx); err != nil {
+			log.Printf("Graceful shutdown failed: %v", err)
+		}
 	}()
 
 	log.Printf("API Gateway starting on port %s", port)
 	log.Printf("Swagger UI available at http://localhost:%s/swagger/index.html", port)
-	log.Fatal(http.ListenAndServe(":"+port, r))
-}
-
-func mustConnect(addr string) *grpc.ClientConn {
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		log.Fatalf("Failed to connect to %s: %v", addr, err)
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Fatalf("Server error: %v", err)
 	}
-	log.Printf("Connected to %s", addr)
-	return conn
 }
 
-func corsMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		origin := r.Header.Get("Origin")
-		allowedOrigins := strings.Split(config.GetEnv("CORS_ORIGINS", "*"), ",")
+// corsMiddleware allows the configured origins ("*" allows any origin).
+// Authentication uses bearer tokens, not cookies, so credentials are not allowed.
+func corsMiddleware(allowedOrigins []string) func(http.Handler) http.Handler {
+	allowAll := false
+	allowed := map[string]bool{}
+	for _, o := range allowedOrigins {
+		o = strings.TrimSpace(o)
+		if o == "*" {
+			allowAll = true
+		} else if o != "" {
+			allowed[o] = true
+		}
+	}
 
-		for _, allowed := range allowedOrigins {
-			if allowed == "*" || allowed == origin {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			origin := r.Header.Get("Origin")
+			if allowAll {
+				w.Header().Set("Access-Control-Allow-Origin", "*")
+			} else if origin != "" && allowed[origin] {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
-				break
+				w.Header().Add("Vary", "Origin")
 			}
-		}
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+			w.Header().Set("Access-Control-Max-Age", "600")
 
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
-
-		if r.Method == "OPTIONS" {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-
-		next.ServeHTTP(w, r)
-	})
+			if r.Method == http.MethodOptions {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 }

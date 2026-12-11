@@ -2,8 +2,11 @@ package handler
 
 import (
 	"context"
+	"errors"
+	"log"
 
 	"github.com/ayushdevani/forgecart/gen"
+	"github.com/ayushdevani/forgecart/services/user-service/repository"
 	"github.com/ayushdevani/forgecart/services/user-service/service"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -18,48 +21,47 @@ func NewUserHandler(svc *service.UserService) *UserHandler {
 	return &UserHandler{svc: svc}
 }
 
+func toStatus(err error) error {
+	switch {
+	case errors.Is(err, service.ErrInvalidInput):
+		return status.Error(codes.InvalidArgument, err.Error())
+	case errors.Is(err, service.ErrUserExists):
+		return status.Error(codes.AlreadyExists, "user already exists")
+	case errors.Is(err, service.ErrInvalidCredentials):
+		return status.Error(codes.Unauthenticated, "invalid credentials")
+	case errors.Is(err, service.ErrUserNotFound):
+		return status.Error(codes.NotFound, "user not found")
+	default:
+		log.Printf("internal error: %v", err)
+		return status.Error(codes.Internal, "internal error")
+	}
+}
+
+func toProtoUser(u *repository.User) *gen.User {
+	return &gen.User{
+		Id:        u.ID,
+		Email:     u.Email,
+		FirstName: u.FirstName,
+		LastName:  u.LastName,
+		Role:      u.Role,
+		CreatedAt: u.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
+	}
+}
+
 func (h *UserHandler) Register(ctx context.Context, req *gen.RegisterRequest) (*gen.RegisterResponse, error) {
 	user, token, err := h.svc.Register(ctx, req.Email, req.Password, req.FirstName, req.LastName)
 	if err != nil {
-		if err == service.ErrUserExists {
-			return nil, status.Error(codes.AlreadyExists, "user already exists")
-		}
-		return nil, status.Error(codes.Internal, err.Error())
+		return nil, toStatus(err)
 	}
-
-	return &gen.RegisterResponse{
-		User: &gen.User{
-			Id:        user.ID,
-			Email:     user.Email,
-			FirstName: user.FirstName,
-			LastName:  user.LastName,
-			Role:      user.Role,
-			CreatedAt: user.CreatedAt.Format("2006-01-02T15:04:05Z"),
-		},
-		Token: token,
-	}, nil
+	return &gen.RegisterResponse{User: toProtoUser(user), Token: token}, nil
 }
 
 func (h *UserHandler) Login(ctx context.Context, req *gen.LoginRequest) (*gen.LoginResponse, error) {
 	user, token, err := h.svc.Login(ctx, req.Email, req.Password)
 	if err != nil {
-		if err == service.ErrInvalidCredentials {
-			return nil, status.Error(codes.Unauthenticated, "invalid credentials")
-		}
-		return nil, status.Error(codes.Internal, err.Error())
+		return nil, toStatus(err)
 	}
-
-	return &gen.LoginResponse{
-		User: &gen.User{
-			Id:        user.ID,
-			Email:     user.Email,
-			FirstName: user.FirstName,
-			LastName:  user.LastName,
-			Role:      user.Role,
-			CreatedAt: user.CreatedAt.Format("2006-01-02T15:04:05Z"),
-		},
-		Token: token,
-	}, nil
+	return &gen.LoginResponse{User: toProtoUser(user), Token: token}, nil
 }
 
 func (h *UserHandler) ValidateToken(ctx context.Context, req *gen.ValidateTokenRequest) (*gen.ValidateTokenResponse, error) {
@@ -67,26 +69,13 @@ func (h *UserHandler) ValidateToken(ctx context.Context, req *gen.ValidateTokenR
 	if err != nil {
 		return &gen.ValidateTokenResponse{Valid: false}, nil
 	}
-
-	return &gen.ValidateTokenResponse{
-		Valid:  true,
-		UserId: userID,
-		Role:   role,
-	}, nil
+	return &gen.ValidateTokenResponse{Valid: true, UserId: userID, Role: role}, nil
 }
 
 func (h *UserHandler) GetUser(ctx context.Context, req *gen.GetUserRequest) (*gen.User, error) {
 	user, err := h.svc.GetUser(ctx, req.Id)
 	if err != nil {
-		return nil, status.Error(codes.NotFound, "user not found")
+		return nil, toStatus(err)
 	}
-
-	return &gen.User{
-		Id:        user.ID,
-		Email:     user.Email,
-		FirstName: user.FirstName,
-		LastName:  user.LastName,
-		Role:      user.Role,
-		CreatedAt: user.CreatedAt.Format("2006-01-02T15:04:05Z"),
-	}, nil
+	return toProtoUser(user), nil
 }

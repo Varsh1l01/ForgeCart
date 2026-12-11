@@ -19,15 +19,17 @@ message OrderItem {
 message Order {
   string id = 1;
   string user_id = 2;
-  string status = 3; // pending, paid, shipped, delivered, cancelled
+  string status = 3; // pending, confirmed, shipped, delivered, cancelled
   repeated OrderItem items = 4;
   double total = 5;
   string created_at = 6;
+  string shipping_address = 7;
 }
 
 message CreateOrderRequest {
   string user_id = 1;
-  // note : Items come from cart automatically
+  // Items come from the user's cart automatically.
+  string shipping_address = 2;
 }
 
 message GetOrderRequest { string id = 1; }

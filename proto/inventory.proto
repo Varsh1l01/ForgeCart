@@ -6,7 +6,10 @@ service InventoryService {
   rpc GetStock(GetStockRequest) returns (Stock);
   rpc UpdateStock(UpdateStockRequest) returns (Stock);
   rpc ReserveStock(ReserveStockRequest) returns (ReserveStockResponse);
+  // ReleaseStock returns an order's reserved quantity to available stock (idempotent).
   rpc ReleaseStock(ReleaseStockRequest) returns (ReleaseStockResponse);
+  // CommitStock permanently consumes an order's reservation (e.g. when shipped).
+  rpc CommitStock(CommitStockRequest) returns (CommitStockResponse);
 }
 
 message Stock {
@@ -39,3 +42,10 @@ message ReleaseStockRequest {
 }
 
 message ReleaseStockResponse { bool success = 1; }
+
+message CommitStockRequest {
+  string order_id = 1;
+  string product_id = 2;
+}
+
+message CommitStockResponse { bool success = 1; }

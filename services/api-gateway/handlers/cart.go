@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"encoding/json"
 	"net/http"
 
 	"github.com/ayushdevani/forgecart/gen"
@@ -17,62 +16,54 @@ type AddToCartRequest struct {
 
 // GetCart godoc
 // @Summary      Get user's cart
-// @Description  Retrieves the current user's shopping cart with all items
+// @Description  Retrieves the current user's shopping cart with all items and the total
 // @Tags         cart-service
 // @Produce      json
 // @Security     BearerAuth
-// @Success      200  {object}  map[string]interface{}
-// @Failure      401  {string}  string "unauthorized"
-// @Failure      500  {string}  string "internal server error"
+// @Success      200  {object}  CartDoc
+// @Failure      401  {object}  ErrorResponse
 // @Router       /api/cart [get]
 func GetCart(client gen.CartServiceClient) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		userID := middleware.GetUserID(r.Context())
-		resp, err := client.GetCart(r.Context(), &gen.GetCartRequest{UserId: userID})
+		resp, err := client.GetCart(r.Context(), &gen.GetCartRequest{UserId: middleware.GetUserID(r.Context())})
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeGRPCError(w, err)
 			return
 		}
-
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(resp)
+		writeProto(w, http.StatusOK, resp)
 	}
 }
 
 // AddToCart godoc
 // @Summary      Add item to cart
-// @Description  Adds a product to the user's shopping cart
+// @Description  Adds a product (quantity 1-100) to the cart; name and price are taken from the catalogue
 // @Tags         cart-service
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
 // @Param        request body AddToCartRequest true "Cart item data"
-// @Success      200  {object}  map[string]interface{}
-// @Failure      400  {string}  string "invalid request"
-// @Failure      401  {string}  string "unauthorized"
-// @Failure      500  {string}  string "internal server error"
+// @Success      200  {object}  CartDoc
+// @Failure      400  {object}  ErrorResponse "invalid quantity"
+// @Failure      401  {object}  ErrorResponse
+// @Failure      404  {object}  ErrorResponse "product not found"
+// @Failure      409  {object}  ErrorResponse "product is not available"
 // @Router       /api/cart/items [post]
 func AddToCart(client gen.CartServiceClient) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		userID := middleware.GetUserID(r.Context())
 		var req AddToCartRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, "invalid request", http.StatusBadRequest)
+		if !decodeJSON(w, r, &req, false) {
 			return
 		}
-
 		resp, err := client.AddItem(r.Context(), &gen.AddItemRequest{
-			UserId:    userID,
+			UserId:    middleware.GetUserID(r.Context()),
 			ProductId: req.ProductID,
 			Quantity:  req.Quantity,
 		})
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeGRPCError(w, err)
 			return
 		}
-
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(resp)
+		writeProto(w, http.StatusOK, resp)
 	}
 }
 
@@ -83,25 +74,39 @@ func AddToCart(client gen.CartServiceClient) http.HandlerFunc {
 // @Produce      json
 // @Security     BearerAuth
 // @Param        productId   path  string  true  "Product ID to remove"
-// @Success      200  {object}  map[string]interface{}
-// @Failure      401  {string}  string "unauthorized"
-// @Failure      500  {string}  string "internal server error"
+// @Success      200  {object}  CartDoc
+// @Failure      401  {object}  ErrorResponse
 // @Router       /api/cart/items/{productId} [delete]
 func RemoveFromCart(client gen.CartServiceClient) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		userID := middleware.GetUserID(r.Context())
-		productID := chi.URLParam(r, "productId")
-
 		resp, err := client.RemoveItem(r.Context(), &gen.RemoveItemRequest{
-			UserId:    userID,
-			ProductId: productID,
+			UserId:    middleware.GetUserID(r.Context()),
+			ProductId: chi.URLParam(r, "productId"),
 		})
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeGRPCError(w, err)
 			return
 		}
+		writeProto(w, http.StatusOK, resp)
+	}
+}
 
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(resp)
+// ClearCart godoc
+// @Summary      Clear cart
+// @Description  Removes all items from the user's cart
+// @Tags         cart-service
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200  {object}  SuccessDoc
+// @Failure      401  {object}  ErrorResponse
+// @Router       /api/cart [delete]
+func ClearCart(client gen.CartServiceClient) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		resp, err := client.ClearCart(r.Context(), &gen.ClearCartRequest{UserId: middleware.GetUserID(r.Context())})
+		if err != nil {
+			writeGRPCError(w, err)
+			return
+		}
+		writeProto(w, http.StatusOK, resp)
 	}
 }

@@ -1,22 +1,29 @@
 package main
 
 import (
+	"context"
+	"embed"
 	"log"
-	"net"
 	"strings"
 
 	"google.golang.org/grpc"
 
 	"github.com/ayushdevani/forgecart/gen"
 	"github.com/ayushdevani/forgecart/pkg/config"
+	"github.com/ayushdevani/forgecart/pkg/grpcserver"
 	"github.com/ayushdevani/forgecart/pkg/kafka"
 	"github.com/ayushdevani/forgecart/services/order-service/handler"
 	"github.com/ayushdevani/forgecart/services/order-service/repository"
 	"github.com/ayushdevani/forgecart/services/order-service/service"
 )
 
+//go:embed migrations/*.sql
+var migrations embed.FS
+
 func main() {
 	port := config.GetEnv("ORDER_SERVICE_PORT", "50054")
+	grpcserver.HandleHealthcheck(port)
+
 	dbURL := config.GetEnv("ORDER_DB_URL", "postgres://forgecart:forgecart_pass@localhost:5432/orders_db?sslmode=disable")
 	kafkaBrokers := config.GetEnv("KAFKA_BROKERS", "localhost:9092")
 	kafkaTopic := config.GetEnv("KAFKA_TOPIC", "notifications")
@@ -26,6 +33,7 @@ func main() {
 		User:      config.GetEnv("USER_SERVICE_ADDR", "localhost:50051"),
 		Inventory: config.GetEnv("INVENTORY_SERVICE_ADDR", "localhost:50056"),
 		Payment:   config.GetEnv("PAYMENT_SERVICE_ADDR", "localhost:50055"),
+		Product:   config.GetEnv("PRODUCT_SERVICE_ADDR", "localhost:50052"),
 	}
 
 	repo, err := repository.NewOrderRepository(dbURL)
@@ -33,6 +41,9 @@ func main() {
 		log.Fatalf("Failed to connect to database: %v", err)
 	}
 	defer repo.Close()
+	if err := repo.Migrate(context.Background(), migrations); err != nil {
+		log.Fatalf("Failed to run migrations: %v", err)
+	}
 
 	var producer *kafka.Producer
 	if kafkaBrokers != "" {
@@ -42,25 +53,15 @@ func main() {
 	}
 
 	svc := service.NewOrderService(repo)
-
 	h, err := handler.NewOrderHandler(svc, addrs, producer)
 	if err != nil {
 		log.Fatalf("Failed to connect to services: %v", err)
 	}
 	defer h.Close()
 
-	grpcServer := grpc.NewServer()
-	gen.RegisterOrderServiceServer(grpcServer, h)
-
-	listener, err := net.Listen("tcp", ":"+port)
-	if err != nil {
-		log.Fatalf("Failed to listen: %v", err)
-	}
-
-	log.Printf("Order Service starting on port %s", port)
-	log.Printf("Connected to: Cart=%s, User=%s, Inventory=%s, Payment=%s",
-		addrs.Cart, addrs.User, addrs.Inventory, addrs.Payment)
-	if err := grpcServer.Serve(listener); err != nil {
-		log.Fatalf("Failed to serve: %v", err)
-	}
+	log.Printf("Order Service peers: Cart=%s, User=%s, Inventory=%s, Payment=%s, Product=%s",
+		addrs.Cart, addrs.User, addrs.Inventory, addrs.Payment, addrs.Product)
+	grpcserver.Serve("Order Service", port, func(s *grpc.Server) {
+		gen.RegisterOrderServiceServer(s, h)
+	})
 }

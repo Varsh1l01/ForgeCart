@@ -3,11 +3,18 @@ package repository
 import (
 	"context"
 	"errors"
+	"io/fs"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/ayushdevani/forgecart/pkg/migrate"
 )
 
-var ErrNoRowsAffected = errors.New("no rows affected")
+var (
+	ErrNotFound          = errors.New("not found")
+	ErrInsufficientStock = errors.New("insufficient stock")
+)
 
 type Stock struct {
 	ProductID string
@@ -27,52 +34,103 @@ func NewInventoryRepository(dbURL string) (*InventoryRepository, error) {
 	return &InventoryRepository{pool: pool}, nil
 }
 
+func (r *InventoryRepository) Migrate(ctx context.Context, fsys fs.FS) error {
+	return migrate.Run(ctx, r.pool.Exec, fsys)
+}
+
 func (r *InventoryRepository) GetStock(ctx context.Context, productID string) (*Stock, error) {
 	var s Stock
 	err := r.pool.QueryRow(ctx, `
 		SELECT product_id, available, reserved FROM inventory WHERE product_id = $1
 	`, productID).Scan(&s.ProductID, &s.Available, &s.Reserved)
-
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
 	if err != nil {
 		return nil, err
 	}
 	return &s, nil
 }
 
+// UpdateStock sets the available (sellable) quantity, creating the row if needed.
 func (r *InventoryRepository) UpdateStock(ctx context.Context, productID string, quantity int32) (*Stock, error) {
 	_, err := r.pool.Exec(ctx, `
 		INSERT INTO inventory (product_id, available) VALUES ($1, $2)
 		ON CONFLICT (product_id) DO UPDATE SET available = $2, updated_at = NOW()
 	`, productID, quantity)
-
 	if err != nil {
 		return nil, err
 	}
 	return r.GetStock(ctx, productID)
 }
 
-func (r *InventoryRepository) Reserve(ctx context.Context, productID string, quantity int32) error {
-	result, err := r.pool.Exec(ctx, `
-		UPDATE inventory 
-		SET available = available - $2, reserved = reserved + $2, updated_at = NOW()
-		WHERE product_id = $1 AND available >= $2
-	`, productID, quantity)
-	if err != nil {
-		return err
-	}
-	if result.RowsAffected() == 0 {
-		return ErrNoRowsAffected
-	}
-	return nil
+// Reserve moves quantity from available to reserved for an order line.
+// Repeating the same reservation is a no-op.
+func (r *InventoryRepository) Reserve(ctx context.Context, orderID, productID string, quantity int32) error {
+	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			INSERT INTO reservations (order_id, product_id, quantity) VALUES ($1, $2, $3)
+			ON CONFLICT (order_id, product_id) DO NOTHING
+		`, orderID, productID, quantity)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return nil // already reserved for this order
+		}
+
+		tag, err = tx.Exec(ctx, `
+			UPDATE inventory
+			SET available = available - $2, reserved = reserved + $2, updated_at = NOW()
+			WHERE product_id = $1 AND available >= $2
+		`, productID, quantity)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			var exists bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM inventory WHERE product_id = $1)`, productID).Scan(&exists); err != nil {
+				return err
+			}
+			if !exists {
+				return ErrNotFound
+			}
+			return ErrInsufficientStock
+		}
+		return nil
+	})
 }
 
-func (r *InventoryRepository) Release(ctx context.Context, productID string, quantity int32) error {
-	_, err := r.pool.Exec(ctx, `
-		UPDATE inventory 
-		SET available = available + $2, reserved = reserved - $2, updated_at = NOW()
-		WHERE product_id = $1
-	`, productID, quantity)
-	return err
+// finishReservation deletes an order line's reservation and applies the stock
+// change: release returns it to available, commit consumes it. Idempotent.
+func (r *InventoryRepository) finishReservation(ctx context.Context, orderID, productID string, release bool) error {
+	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		var quantity int32
+		err := tx.QueryRow(ctx, `
+			DELETE FROM reservations WHERE order_id = $1 AND product_id = $2 RETURNING quantity
+		`, orderID, productID).Scan(&quantity)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil // nothing reserved (never reserved, or already released/committed)
+		}
+		if err != nil {
+			return err
+		}
+
+		sql := `UPDATE inventory SET reserved = reserved - $2, updated_at = NOW() WHERE product_id = $1`
+		if release {
+			sql = `UPDATE inventory SET available = available + $2, reserved = reserved - $2, updated_at = NOW() WHERE product_id = $1`
+		}
+		_, err = tx.Exec(ctx, sql, productID, quantity)
+		return err
+	})
+}
+
+func (r *InventoryRepository) Release(ctx context.Context, orderID, productID string) error {
+	return r.finishReservation(ctx, orderID, productID, true)
+}
+
+func (r *InventoryRepository) Commit(ctx context.Context, orderID, productID string) error {
+	return r.finishReservation(ctx, orderID, productID, false)
 }
 
 func (r *InventoryRepository) Close() {

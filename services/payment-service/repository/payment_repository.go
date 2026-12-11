@@ -2,10 +2,20 @@ package repository
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/ayushdevani/forgecart/pkg/migrate"
+)
+
+var (
+	ErrNotFound       = errors.New("not found")
+	ErrStatusConflict = errors.New("status changed concurrently")
 )
 
 type Payment struct {
@@ -29,48 +39,62 @@ func NewPaymentRepository(dbURL string) (*PaymentRepository, error) {
 	return &PaymentRepository{pool: pool}, nil
 }
 
-func (r *PaymentRepository) Create(ctx context.Context, p *Payment) error {
-	p.ID = uuid.New().String()
-	p.CreatedAt = time.Now()
-	p.Status = "pending"
+func (r *PaymentRepository) Migrate(ctx context.Context, fsys fs.FS) error {
+	return migrate.Run(ctx, r.pool.Exec, fsys)
+}
 
+const paymentColumns = `id, order_id, user_id, amount, status, created_at`
+
+func scanPayment(row pgx.Row) (*Payment, error) {
+	var p Payment
+	err := row.Scan(&p.ID, &p.OrderID, &p.UserID, &p.Amount, &p.Status, &p.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+// CreateIfAbsent inserts a pending payment for the order unless one already
+// exists, and returns the order's payment either way.
+func (r *PaymentRepository) CreateIfAbsent(ctx context.Context, orderID, userID string, amount float64) (*Payment, error) {
 	_, err := r.pool.Exec(ctx, `
 		INSERT INTO payments (id, order_id, user_id, amount, status, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6)
-	`, p.ID, p.OrderID, p.UserID, p.Amount, p.Status, p.CreatedAt)
-
-	return err
+		VALUES ($1, $2, $3, $4, 'pending', $5)
+		ON CONFLICT (order_id) DO NOTHING
+	`, uuid.New().String(), orderID, userID, amount, time.Now().UTC())
+	if err != nil {
+		return nil, err
+	}
+	return r.GetByOrderID(ctx, orderID)
 }
 
 func (r *PaymentRepository) GetByOrderID(ctx context.Context, orderID string) (*Payment, error) {
-	var p Payment
-	err := r.pool.QueryRow(ctx, `
-		SELECT id, order_id, user_id, amount, status, created_at
-		FROM payments WHERE order_id = $1
-	`, orderID).Scan(&p.ID, &p.OrderID, &p.UserID, &p.Amount, &p.Status, &p.CreatedAt)
-
-	if err != nil {
-		return nil, err
+	if _, err := uuid.Parse(orderID); err != nil {
+		return nil, ErrNotFound
 	}
-	return &p, nil
-}
-
-func (r *PaymentRepository) UpdateStatus(ctx context.Context, id, status string) error {
-	_, err := r.pool.Exec(ctx, "UPDATE payments SET status = $2 WHERE id = $1", id, status)
-	return err
+	return scanPayment(r.pool.QueryRow(ctx, `SELECT `+paymentColumns+` FROM payments WHERE order_id = $1`, orderID))
 }
 
 func (r *PaymentRepository) GetByID(ctx context.Context, id string) (*Payment, error) {
-	var p Payment
-	err := r.pool.QueryRow(ctx, `
-		SELECT id, order_id, user_id, amount, status, created_at
-		FROM payments WHERE id = $1
-	`, id).Scan(&p.ID, &p.OrderID, &p.UserID, &p.Amount, &p.Status, &p.CreatedAt)
-
-	if err != nil {
-		return nil, err
+	if _, err := uuid.Parse(id); err != nil {
+		return nil, ErrNotFound
 	}
-	return &p, nil
+	return scanPayment(r.pool.QueryRow(ctx, `SELECT `+paymentColumns+` FROM payments WHERE id = $1`, id))
+}
+
+// UpdateStatus changes the status only if it is still `from`.
+func (r *PaymentRepository) UpdateStatus(ctx context.Context, id, from, to string) error {
+	tag, err := r.pool.Exec(ctx, "UPDATE payments SET status = $3 WHERE id = $1 AND status = $2", id, from, to)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrStatusConflict
+	}
+	return nil
 }
 
 func (r *PaymentRepository) Close() {

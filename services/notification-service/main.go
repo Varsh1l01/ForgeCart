@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/ayushdevani/forgecart/pkg/config"
@@ -34,7 +35,7 @@ type OrderStatusUpdatedData struct {
 	Status  string `json:"status"`
 }
 
-type PaymentCompletedData struct {
+type PaymentEventData struct {
 	PaymentID string  `json:"payment_id"`
 	OrderID   string  `json:"order_id"`
 	UserID    string  `json:"user_id"`
@@ -48,7 +49,7 @@ func main() {
 	groupID := config.GetEnv("KAFKA_GROUP_ID", "notification-service")
 
 	emailSvc := email.NewEmailService()
-	consumer := kafka.NewConsumer([]string{brokers}, topic, groupID)
+	consumer := kafka.NewConsumer(strings.Split(brokers, ","), topic, groupID)
 	defer consumer.Close()
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -75,6 +76,10 @@ func main() {
 
 func handleEvent(emailSvc *email.EmailService, event kafka.Event) error {
 	log.Printf("[EVENT] Type: %s", event.Type)
+	if event.Data == nil {
+		log.Printf("[WARN] Event %s has no data", event.Type)
+		return nil
+	}
 
 	switch event.Type {
 	case "user.registered":
@@ -99,11 +104,18 @@ func handleEvent(emailSvc *email.EmailService, event kafka.Event) error {
 		return emailSvc.SendOrderStatusUpdate(data.Email, data.OrderID, data.Status)
 
 	case "payment.completed":
-		var data PaymentCompletedData
+		var data PaymentEventData
 		if err := unmarshalData(event.Data, &data); err != nil {
 			return err
 		}
 		return emailSvc.SendPaymentReceipt(data.Email, data.PaymentID, data.OrderID, data.Amount)
+
+	case "payment.failed":
+		var data PaymentEventData
+		if err := unmarshalData(event.Data, &data); err != nil {
+			return err
+		}
+		return emailSvc.SendPaymentFailed(data.Email, data.OrderID, data.Amount)
 
 	default:
 		log.Printf("[WARN] Unknown event type: %s", event.Type)
