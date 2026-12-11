@@ -3,12 +3,14 @@ package repository
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ayushdevani/forgecart/pkg/migrate"
+	"github.com/ayushdevani/forgecart/pkg/outbox"
 )
 
 var (
@@ -35,7 +37,127 @@ func NewInventoryRepository(dbURL string) (*InventoryRepository, error) {
 }
 
 func (r *InventoryRepository) Migrate(ctx context.Context, fsys fs.FS) error {
-	return migrate.Run(ctx, r.pool.Exec, fsys)
+	if err := migrate.Run(ctx, r.pool.Exec, fsys); err != nil {
+		return err
+	}
+	return outbox.EnsureSchema(ctx, r.pool)
+}
+
+// Pool exposes the connection pool for the outbox relay.
+func (r *InventoryRepository) Pool() *pgxpool.Pool { return r.pool }
+
+// Line is a product and quantity to reserve.
+type Line struct {
+	ProductID string
+	Quantity  int32
+}
+
+// StockError explains which product could not be reserved.
+type StockError struct {
+	ProductID string
+	Err       error
+}
+
+func (e *StockError) Error() string { return fmt.Sprintf("%s: %v", e.ProductID, e.Err) }
+func (e *StockError) Unwrap() error { return e.Err }
+
+// ErrAlreadyProcessed means the event was handled before (redelivery).
+var ErrAlreadyProcessed = errors.New("event already processed")
+
+// ReserveOrder atomically reserves every line of an order: either all lines are
+// reserved or none is. eventKey makes the operation idempotent across Kafka
+// redeliveries; success is written to the outbox in the same transaction.
+// Products are locked in a fixed order to avoid deadlocks between orders.
+func (r *InventoryRepository) ReserveOrder(ctx context.Context, eventKey, orderID string, lines []Line, success outbox.Message) error {
+	sorted := append([]Line(nil), lines...)
+	for i := 1; i < len(sorted); i++ {
+		for j := i; j > 0 && sorted[j].ProductID < sorted[j-1].ProductID; j-- {
+			sorted[j], sorted[j-1] = sorted[j-1], sorted[j]
+		}
+	}
+	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		fresh, err := outbox.MarkProcessed(ctx, tx, eventKey)
+		if err != nil {
+			return err
+		}
+		if !fresh {
+			return ErrAlreadyProcessed
+		}
+		for _, l := range sorted {
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO reservations (order_id, product_id, quantity) VALUES ($1, $2, $3)
+				ON CONFLICT (order_id, product_id) DO UPDATE SET quantity = reservations.quantity + EXCLUDED.quantity
+			`, orderID, l.ProductID, l.Quantity); err != nil {
+				return err
+			}
+			tag, err := tx.Exec(ctx, `
+				UPDATE inventory
+				SET available = available - $2, reserved = reserved + $2, updated_at = NOW()
+				WHERE product_id = $1 AND available >= $2
+			`, l.ProductID, l.Quantity)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 0 {
+				var exists bool
+				if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM inventory WHERE product_id = $1)`, l.ProductID).Scan(&exists); err != nil {
+					return err
+				}
+				if !exists {
+					return &StockError{ProductID: l.ProductID, Err: ErrNotFound}
+				}
+				return &StockError{ProductID: l.ProductID, Err: ErrInsufficientStock}
+			}
+		}
+		return outbox.Add(ctx, tx, success)
+	})
+}
+
+// RecordFailure marks the event as processed and writes the failure event.
+func (r *InventoryRepository) RecordFailure(ctx context.Context, eventKey string, failure outbox.Message) error {
+	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		fresh, err := outbox.MarkProcessed(ctx, tx, eventKey)
+		if err != nil || !fresh {
+			return err
+		}
+		return outbox.Add(ctx, tx, failure)
+	})
+}
+
+// FinishOrder releases (release=true) or consumes all of an order's
+// reservations. Idempotent: finished reservations are deleted.
+func (r *InventoryRepository) FinishOrder(ctx context.Context, orderID string, release bool) error {
+	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			DELETE FROM reservations WHERE order_id = $1 RETURNING product_id, quantity
+		`, orderID)
+		if err != nil {
+			return err
+		}
+		var lines []Line
+		for rows.Next() {
+			var l Line
+			if err := rows.Scan(&l.ProductID, &l.Quantity); err != nil {
+				rows.Close()
+				return err
+			}
+			lines = append(lines, l)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		sql := `UPDATE inventory SET reserved = reserved - $2, updated_at = NOW() WHERE product_id = $1`
+		if release {
+			sql = `UPDATE inventory SET available = available + $2, reserved = reserved - $2, updated_at = NOW() WHERE product_id = $1`
+		}
+		for _, l := range lines {
+			if _, err := tx.Exec(ctx, sql, l.ProductID, l.Quantity); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func (r *InventoryRepository) GetStock(ctx context.Context, productID string) (*Stock, error) {

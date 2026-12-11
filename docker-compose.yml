@@ -1,6 +1,17 @@
 # Run with: docker compose up -d --build   (or: make up)
 # Values such as JWT_SECRET and ADMIN_EMAILS are read from .env (see .env.example).
 
+# Database-per-service: every service that needs PostgreSQL gets its own
+# instance (container + volume); no service can reach another one's data.
+x-postgres: &postgres
+  image: postgres:15-alpine
+  command: ["postgres", "-c", "shared_buffers=32MB", "-c", "max_connections=60"]
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U forgecart -d $${POSTGRES_DB}"]
+    interval: 5s
+    timeout: 5s
+    retries: 10
+
 x-go-healthcheck: &go-healthcheck
   # Each Go binary supports "-healthcheck" (gRPC health protocol / HTTP /health).
   test: ["CMD", "./server", "-healthcheck"]
@@ -47,13 +58,13 @@ services:
       dockerfile: services/user-service/Dockerfile
     environment:
       - USER_SERVICE_PORT=50051
-      - USER_DB_URL=postgres://forgecart:forgecart_pass@postgres:5432/users_db?sslmode=disable
+      - USER_DB_URL=postgres://forgecart:forgecart_pass@users-db:5432/users_db?sslmode=disable
       - JWT_SECRET=${JWT_SECRET:-super-secret-jwt-key}
       - ADMIN_EMAILS=${ADMIN_EMAILS:-}
       - KAFKA_BROKERS=kafka:29092
     healthcheck: *go-healthcheck
     depends_on:
-      postgres:
+      users-db:
         condition: service_healthy
       kafka:
         condition: service_healthy
@@ -64,10 +75,10 @@ services:
       dockerfile: services/product-service/Dockerfile
     environment:
       - PRODUCT_SERVICE_PORT=50052
-      - PRODUCT_DB_URL=postgres://forgecart:forgecart_pass@postgres:5432/products_db?sslmode=disable
+      - PRODUCT_DB_URL=postgres://forgecart:forgecart_pass@products-db:5432/products_db?sslmode=disable
     healthcheck: *go-healthcheck
     depends_on:
-      postgres:
+      products-db:
         condition: service_healthy
 
   cart-service:
@@ -91,16 +102,14 @@ services:
       dockerfile: services/order-service/Dockerfile
     environment:
       - ORDER_SERVICE_PORT=50054
-      - ORDER_DB_URL=postgres://forgecart:forgecart_pass@postgres:5432/orders_db?sslmode=disable
+      - ORDER_DB_URL=postgres://forgecart:forgecart_pass@orders-db:5432/orders_db?sslmode=disable
       - KAFKA_BROKERS=kafka:29092
       - CART_SERVICE_ADDR=cart-service:50053
-      - USER_SERVICE_ADDR=user-service:50051
       - INVENTORY_SERVICE_ADDR=inventory-service:50056
-      - PAYMENT_SERVICE_ADDR=payment-service:50055
       - PRODUCT_SERVICE_ADDR=product-service:50052
     healthcheck: *go-healthcheck
     depends_on:
-      postgres:
+      orders-db:
         condition: service_healthy
       kafka:
         condition: service_healthy
@@ -117,13 +126,12 @@ services:
       dockerfile: services/payment-service/Dockerfile
     environment:
       - PAYMENT_SERVICE_PORT=50055
-      - PAYMENT_DB_URL=postgres://forgecart:forgecart_pass@postgres:5432/payments_db?sslmode=disable
+      - PAYMENT_DB_URL=postgres://forgecart:forgecart_pass@payments-db:5432/payments_db?sslmode=disable
       - KAFKA_BROKERS=kafka:29092
-      - USER_SERVICE_ADDR=user-service:50051
       - ORDER_SERVICE_ADDR=order-service:50054
     healthcheck: *go-healthcheck
     depends_on:
-      postgres:
+      payments-db:
         condition: service_healthy
       kafka:
         condition: service_healthy
@@ -134,10 +142,13 @@ services:
       dockerfile: services/inventory-service/Dockerfile
     environment:
       - INVENTORY_SERVICE_PORT=50056
-      - INVENTORY_DB_URL=postgres://forgecart:forgecart_pass@postgres:5432/inventory_db?sslmode=disable
+      - INVENTORY_DB_URL=postgres://forgecart:forgecart_pass@inventory-db:5432/inventory_db?sslmode=disable
+      - KAFKA_BROKERS=kafka:29092
     healthcheck: *go-healthcheck
     depends_on:
-      postgres:
+      inventory-db:
+        condition: service_healthy
+      kafka:
         condition: service_healthy
 
   notification-service:
@@ -146,6 +157,7 @@ services:
       dockerfile: services/notification-service/Dockerfile
     environment:
       - KAFKA_BROKERS=kafka:29092
+      - USER_SERVICE_ADDR=user-service:50051
       - SMTP_ENABLED=${SMTP_ENABLED:-false}
       - SMTP_HOST=${SMTP_HOST:-smtp.mailtrap.io}
       - SMTP_PORT=${SMTP_PORT:-587}
@@ -155,23 +167,68 @@ services:
     depends_on:
       kafka:
         condition: service_healthy
+      user-service:
+        condition: service_healthy
 
-  postgres:
-    image: postgres:15-alpine
-    container_name: forgecart-postgres
+  users-db:
+    <<: *postgres
+    container_name: forgecart-users-db
     environment:
       POSTGRES_USER: forgecart
       POSTGRES_PASSWORD: forgecart_pass
+      POSTGRES_DB: users_db
     ports:
-      - "5432:5432"
+      - "15431:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
-      - ./scripts/create-databases.sh:/docker-entrypoint-initdb.d/create-databases.sh
-    healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U forgecart -d postgres" ]
-      interval: 5s
-      timeout: 5s
-      retries: 5
+      - users_db_data:/var/lib/postgresql/data
+
+  products-db:
+    <<: *postgres
+    container_name: forgecart-products-db
+    environment:
+      POSTGRES_USER: forgecart
+      POSTGRES_PASSWORD: forgecart_pass
+      POSTGRES_DB: products_db
+    ports:
+      - "15432:5432"
+    volumes:
+      - products_db_data:/var/lib/postgresql/data
+
+  orders-db:
+    <<: *postgres
+    container_name: forgecart-orders-db
+    environment:
+      POSTGRES_USER: forgecart
+      POSTGRES_PASSWORD: forgecart_pass
+      POSTGRES_DB: orders_db
+    ports:
+      - "15433:5432"
+    volumes:
+      - orders_db_data:/var/lib/postgresql/data
+
+  payments-db:
+    <<: *postgres
+    container_name: forgecart-payments-db
+    environment:
+      POSTGRES_USER: forgecart
+      POSTGRES_PASSWORD: forgecart_pass
+      POSTGRES_DB: payments_db
+    ports:
+      - "15434:5432"
+    volumes:
+      - payments_db_data:/var/lib/postgresql/data
+
+  inventory-db:
+    <<: *postgres
+    container_name: forgecart-inventory-db
+    environment:
+      POSTGRES_USER: forgecart
+      POSTGRES_PASSWORD: forgecart_pass
+      POSTGRES_DB: inventory_db
+    ports:
+      - "15435:5432"
+    volumes:
+      - inventory_db_data:/var/lib/postgresql/data
 
   redis:
     image: redis:7-alpine
@@ -197,11 +254,15 @@ services:
       - "2181:2181"
     volumes:
       - zookeeper_data:/var/lib/zookeeper/data
+      # The transaction log must persist too, otherwise ZooKeeper forgets the
+      # cluster ID and Kafka refuses to start after "docker compose down/up".
+      - zookeeper_log:/var/lib/zookeeper/log
     healthcheck:
       test: [ "CMD", "nc", "-z", "localhost", "2181" ]
       interval: 10s
-      timeout: 5s
-      retries: 5
+      timeout: 15s
+      retries: 10
+      start_period: 20s
 
   kafka:
     image: confluentinc/cp-kafka:7.5.0
@@ -244,7 +305,12 @@ services:
       - kafka
 
 volumes:
-  postgres_data:
+  users_db_data:
+  products_db_data:
+  orders_db_data:
+  payments_db_data:
+  inventory_db_data:
   redis_data:
   zookeeper_data:
+  zookeeper_log:
   kafka_data:

@@ -8,41 +8,40 @@ import (
 	"github.com/segmentio/kafka-go"
 )
 
+// Producer writes to any topic; messages with the same key go to the same partition.
 type Producer struct {
 	writer *kafka.Writer
 }
 
-type Event struct {
-	Type      string      `json:"type"`
-	Data      interface{} `json:"data"`
-	Timestamp time.Time   `json:"timestamp"`
-}
-
-func NewProducer(brokers []string, topic string) *Producer {
+func NewProducer(brokers []string) *Producer {
 	return &Producer{
 		writer: &kafka.Writer{
 			Addr:                   kafka.TCP(brokers...),
-			Topic:                  topic,
-			Balancer:               &kafka.LeastBytes{},
+			Balancer:               &kafka.Hash{},
 			BatchTimeout:           10 * time.Millisecond,
-			RequiredAcks:           kafka.RequireOne,
+			RequiredAcks:           kafka.RequireAll,
 			AllowAutoTopicCreation: true,
 		},
 	}
 }
 
-// Publish writes an event, retrying transient failures with back-off.
-func (p *Producer) Publish(ctx context.Context, eventType string, data interface{}) error {
+// WriteMessages writes a batch of messages (each carrying its own topic).
+func (p *Producer) WriteMessages(ctx context.Context, msgs ...kafka.Message) error {
+	wctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	return p.writer.WriteMessages(wctx, msgs...)
+}
+
+// Publish writes one event directly (no outbox), retrying transient failures.
+func (p *Producer) Publish(ctx context.Context, topic, key, eventType string, data interface{}) error {
 	value, err := json.Marshal(Event{Type: eventType, Data: data, Timestamp: time.Now().UTC()})
 	if err != nil {
 		return err
 	}
-
+	msg := kafka.Message{Topic: topic, Key: []byte(key), Value: value}
 	const attempts = 3
 	for attempt := 1; ; attempt++ {
-		wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		err = p.writer.WriteMessages(wctx, kafka.Message{Value: value})
-		cancel()
+		err = p.WriteMessages(ctx, msg)
 		if err == nil || attempt == attempts {
 			return err
 		}

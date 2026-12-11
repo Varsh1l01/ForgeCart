@@ -8,6 +8,11 @@
 // Requires an admin account: ADMIN_EMAILS must contain ADMIN_EMAIL (default admin@forgecart.local).
 import http from 'k6/http';
 import { check, fail, sleep } from 'k6';
+import { Trend } from 'k6/metrics';
+
+// Time from checkout response until the event-driven saga (Kafka: order.created ->
+// inventory.reserved -> payment created) has produced the order's payment.
+const sagaLatency = new Trend('saga_order_to_payment_ms', true);
 
 const BASE = __ENV.BASE_URL || 'http://localhost:8080';
 const ADMIN_EMAIL = __ENV.ADMIN_EMAIL || 'admin@forgecart.local';
@@ -86,8 +91,17 @@ export default function (data) {
     const id = order.json('id');
     const got = http.get(`${BASE}/api/orders/${id}`, { ...p, tags: { kind: 'read' } });
     check(got, { 'get order 200': (r) => r.status === 200 });
-    const pay = http.post(`${BASE}/api/payments`, JSON.stringify({ order_id: id }), { ...p, tags: { kind: 'write' } });
-    check(pay, { 'payment 201 with order total': (r) => r.status === 201 && Math.abs(r.json('amount') - order.json('total')) < 0.005 });
+    // The payment appears once inventory-service has reserved the stock (async).
+    const started = Date.now();
+    let pay;
+    for (let i = 0; i < 60; i++) {
+      pay = http.get(`${BASE}/api/payments/order/${id}`,
+        { ...p, tags: { kind: 'poll' }, responseCallback: http.expectedStatuses(200, 404) });
+      if (pay.status === 200) break;
+      sleep(0.25);
+    }
+    if (pay.status === 200) sagaLatency.add(Date.now() - started);
+    check(pay, { 'saga created payment with order total': (r) => r.status === 200 && Math.abs(r.json('amount') - order.json('total')) < 0.005 });
   }
 
   sleep(1);

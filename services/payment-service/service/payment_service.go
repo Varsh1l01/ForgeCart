@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/ayushdevani/forgecart/pkg/kafka"
+	"github.com/ayushdevani/forgecart/pkg/outbox"
 	"github.com/ayushdevani/forgecart/services/payment-service/repository"
 )
 
@@ -67,8 +69,22 @@ func (s *PaymentService) GetByID(ctx context.Context, id string) (*repository.Pa
 	return p, mapErr(err)
 }
 
+// SetStatus settles a payment and emits payment.completed or payment.failed
+// (via the outbox, atomically with the status change).
 func (s *PaymentService) SetStatus(ctx context.Context, p *repository.Payment, status string) error {
-	if err := s.repo.UpdateStatus(ctx, p.ID, p.Status, status); err != nil {
+	eventType := kafka.PaymentCompleted
+	if status == StatusFailed {
+		eventType = kafka.PaymentFailed
+	}
+	event := outbox.Message{
+		Topic: kafka.TopicPayments,
+		Key:   p.OrderID,
+		Type:  eventType,
+		Data: kafka.PaymentEvent{
+			PaymentID: p.ID, OrderID: p.OrderID, UserID: p.UserID, Amount: p.Amount, Status: status,
+		},
+	}
+	if err := s.repo.UpdateStatus(ctx, p.ID, p.Status, status, event); err != nil {
 		return mapErr(err)
 	}
 	p.Status = status

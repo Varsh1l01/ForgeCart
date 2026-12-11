@@ -20,8 +20,8 @@ type UpdatePaymentStatusRequest struct {
 }
 
 // CreatePayment godoc
-// @Summary      Get or create the payment for an order
-// @Description  Returns the pending payment for one of the user's orders, creating it if needed. Idempotent: an order has exactly one payment and its amount is the order total
+// @Summary      Get the payment for an order
+// @Description  Returns the payment of one of the user's orders. Payments are created asynchronously by the checkout saga once stock is reserved (inventory.reserved event); until then this returns 409. An order has exactly one payment and its amount is the order total
 // @Tags         payment-service
 // @Accept       json
 // @Produce      json
@@ -31,7 +31,7 @@ type UpdatePaymentStatusRequest struct {
 // @Failure      400  {object}  ErrorResponse
 // @Failure      401  {object}  ErrorResponse
 // @Failure      404  {object}  ErrorResponse "order not found"
-// @Failure      409  {object}  ErrorResponse "order is cancelled"
+// @Failure      409  {object}  ErrorResponse "order is cancelled / payment not ready yet"
 // @Router       /api/payments [post]
 func CreatePayment(client gen.PaymentServiceClient) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -79,7 +79,7 @@ func GetPayment(client gen.PaymentServiceClient) http.HandlerFunc {
 
 // UpdatePaymentStatus godoc
 // @Summary      Update payment status
-// @Description  Settles a pending payment. "completed" confirms the order; "failed" cancels the order and releases its stock (Admin only; stands in for a payment-provider webhook)
+// @Description  Settles a pending payment and emits payment.completed / payment.failed: order-service then confirms or cancels the order, and a cancellation releases the stock (Admin only; stands in for a payment-provider webhook)
 // @Tags         payment-service
 // @Accept       json
 // @Produce      json

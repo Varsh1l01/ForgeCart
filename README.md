@@ -13,21 +13,45 @@ An **e-commerce microservices backend** built with Go, gRPC, PostgreSQL, Redis a
 
 ## Architecture
 
-Seven Go services, each in its own container and owning its own data store, sit behind a REST API gateway.
-The gateway authenticates requests (JWT) and translates REST/JSON into gRPC calls. The checkout path is
-synchronous gRPC orchestrated by the order service; side-effects (e-mails) are event-driven through Kafka.
+Seven Go services, each in its own container, sit behind a REST API gateway. Every stateful service owns a
+**dedicated PostgreSQL instance** (or Redis for the cart): no service can read another one's data.
+The gateway authenticates requests (JWT) and translates REST/JSON into gRPC. Reads and commands are gRPC;
+the **order workflow is event-driven over Apache Kafka** (a choreography saga), and e-mails are sent from the
+same events.
 
 ![Architecture diagram](./diagram.png)
 
-### Checkout flow
+### Checkout saga (Kafka)
 
-1. `POST /api/orders` → **order-service** reads the cart and **re-prices every item from product-service**.
-2. The order and its items are stored in one transaction (`pending`).
-3. **inventory-service** reserves stock per item (one reservation row per order line). If any item fails,
-   *all* reservations of the order are released and the order is cancelled.
-4. The cart is cleared, a pending **payment** for the order total is created, and `order.created` is published.
-5. Completing the payment confirms the order; a failed payment cancels it and releases stock.
-   Shipping the order commits (consumes) the reserved stock.
+```
+POST /api/orders ─► order-service ── order.created ──────────► inventory-service
+                    (order + event in one DB tx)               reserves ALL lines in one tx
+                                                                    │
+         ◄── inventory.reservation_failed (order cancelled) ────────┤
+                                                                    └─ inventory.reserved ─► payment-service
+                                                                                             creates pending payment
+PUT /api/payments/{id}/status ─► payment-service ── payment.completed ─► order-service: confirmed
+                                                 └─ payment.failed ────► order-service: cancelled
+order.status.updated (cancelled) ─► inventory-service releases stock   (shipped ─► stock consumed)
+user/order/payment events ─► notification-service ─► e-mails
+```
+
+| Topic | Producer | Consumers (groups) |
+|-------|----------|--------------------|
+| `order-events` | order-service | inventory-service, notification-service |
+| `inventory-events` | inventory-service | order-service, payment-service |
+| `payment-events` | payment-service | order-service, notification-service |
+| `user-events` | user-service | notification-service |
+
+- **Transactional outbox:** every event is written to an `outbox` table in the same transaction as the state
+  change and relayed to Kafka afterwards, so an event is published if and only if its change commits.
+- **Ordering & parallelism:** events are keyed by order ID (3 partitions per topic, one consumer per partition),
+  so all events of one order are processed in order while different orders are processed in parallel.
+- **At-least-once + idempotency:** offsets are committed after processing; consumers are idempotent
+  (processed-event table, conditional state transitions, one payment per order).
+- **Compensation:** a reservation is all-or-nothing; if it fails the order is cancelled, and cancelling or
+  failing payment releases exactly what was reserved.
+- `POST /api/orders` does a fast stock pre-check for a friendly `409`; the reservation itself is authoritative.
 
 ---
 
@@ -36,16 +60,17 @@ synchronous gRPC orchestrated by the order service; side-effects (e-mails) are e
 | Service | Port | Responsibility | Data store |
 |---------|------|----------------|------------|
 | **API Gateway** | 8080 | REST API, JWT auth, admin authorisation, ownership checks, CORS, Swagger | — |
-| **User Service** | 50051 | Registration, login, JWT issuing, profiles | PostgreSQL `users_db` |
-| **Product Service** | 50052 | Product catalogue (soft delete) | PostgreSQL `products_db` |
+| **User Service** | 50051 | Registration, login, JWT issuing, profiles | PostgreSQL `users-db` |
+| **Product Service** | 50052 | Product catalogue (soft delete) | PostgreSQL `products-db` |
 | **Cart Service** | 50053 | Per-user carts priced from the catalogue | Redis |
-| **Order Service** | 50054 | Checkout orchestration, order lifecycle | PostgreSQL `orders_db` |
-| **Payment Service** | 50055 | One idempotent payment per order | PostgreSQL `payments_db` |
-| **Inventory Service** | 50056 | Stock reserve / release / commit | PostgreSQL `inventory_db` |
+| **Order Service** | 50054 | Order lifecycle, saga state machine | PostgreSQL `orders-db` |
+| **Payment Service** | 50055 | One payment per order, created from events | PostgreSQL `payments-db` |
+| **Inventory Service** | 50056 | Atomic stock reservation / release / commit | PostgreSQL `inventory-db` |
 | **Notification Service** | — | E-mails from Kafka events (SMTP or log) | — |
 
 Every gRPC service implements the standard gRPC health-checking protocol, shuts down gracefully and applies
-its own SQL migrations on start-up.
+its own SQL migrations on start-up. Internal gRPC clients retry `UNAVAILABLE` calls, so redeploying a service
+does not surface errors to users.
 
 ---
 
@@ -70,7 +95,9 @@ Without Make: `docker compose build <service>` for each service, then `docker co
 | http://localhost:8090 | Kafka UI |
 | http://localhost:8080/health | Health check |
 
-> If ports 5432 / 6379 / 8080 / 8090 are already used on your machine, create a `docker-compose.override.yml`
+Databases are exposed on host ports 15431–15435 (users, products, orders, payments, inventory).
+
+> If ports 6379 / 8080 / 8090 are already used on your machine, create a `docker-compose.override.yml`
 > (git-ignored) that remaps the host ports, e.g. `ports: !override ["8081:8080"]` for `api-gateway`.
 
 ### First steps
@@ -142,13 +169,11 @@ VUS=50 DURATION=30s make loadtest
 
 Latency limits are opt-in (`P95_READ_MS=500 P95_CHECKOUT_MS=1500 make loadtest`), because they depend on the host.
 
-**Measured locally** (whole stack + k6 on one laptop, Docker VM with 4 GB RAM / 12 vCPU, 300 virtual users for 2 min):
-44,551 requests, **0 failed**, 44,244/44,244 checks passed (7,374 completed checkouts, every payment equal to its
-order total); p95 latency 2.7 s for reads and 3.3 s for checkout, with the VM CPU-saturated.
-
-The end-to-end suite covers registration/validation, admin and ownership guards, catalogue pricing in the
-cart, checkout, stock reservation/release/commit, partial-reservation rollback, payment idempotency, payment
-completion/failure and soft-deleted products.
+**Measured locally** (whole stack + k6 on one laptop: Docker VM with 4 GB RAM / 12 vCPU, 300 virtual users, 2 min):
+126,697 requests at ~760 req/s, **0 failed**; 60,984/60,984 checks passed; 10,164 checkouts completed through the
+Kafka saga, each with a payment equal to its order total. p95 latency: 419 ms reads, 583 ms checkout; checkout →
+payment ready (saga, end to end): 2.4 s average, 4.4 s p95. Afterwards: every live order had exactly one payment,
+reserved stock matched reservations exactly and the outboxes were empty.
 
 ---
 
@@ -174,6 +199,6 @@ make logs SERVICE=notification-service
 - Payments are recorded, not captured: there is no payment-provider (e.g. Stripe) integration yet; the admin
   status endpoint stands in for the provider's webhook.
 - Internal gRPC traffic is plaintext; terminate TLS at a load balancer and use mTLS inside production networks.
-- Kafka events are published after the database commit without an outbox, so an event can be lost if Kafka is
-  down for longer than the retry window (notifications only; business data is unaffected).
+- A payment completed for an order that was cancelled in the meantime is logged as "refund required"; there is
+  no automated refund (no payment provider).
 - No rate limiting on login/registration yet.

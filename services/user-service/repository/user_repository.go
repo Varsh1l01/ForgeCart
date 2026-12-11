@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ayushdevani/forgecart/pkg/migrate"
+	"github.com/ayushdevani/forgecart/pkg/outbox"
 )
 
 var (
@@ -42,17 +43,33 @@ func NewUserRepository(dbURL string) (*UserRepository, error) {
 }
 
 func (r *UserRepository) Migrate(ctx context.Context, fsys fs.FS) error {
-	return migrate.Run(ctx, r.pool.Exec, fsys)
+	if err := migrate.Run(ctx, r.pool.Exec, fsys); err != nil {
+		return err
+	}
+	return outbox.EnsureSchema(ctx, r.pool)
 }
 
-func (r *UserRepository) Create(ctx context.Context, user *User) error {
+// Pool exposes the connection pool for the outbox relay.
+func (r *UserRepository) Pool() *pgxpool.Pool { return r.pool }
+
+// Create inserts the user and the events built by events (written to the
+// outbox) in one transaction.
+func (r *UserRepository) Create(ctx context.Context, user *User, events func(*User) []outbox.Message) error {
 	user.ID = uuid.New().String()
 	user.CreatedAt = time.Now().UTC()
 
-	_, err := r.pool.Exec(ctx, `
-		INSERT INTO users (id, email, password, first_name, last_name, role, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
-	`, user.ID, user.Email, user.Password, user.FirstName, user.LastName, user.Role, user.CreatedAt)
+	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO users (id, email, password, first_name, last_name, role, created_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
+		`, user.ID, user.Email, user.Password, user.FirstName, user.LastName, user.Role, user.CreatedAt); err != nil {
+			return err
+		}
+		if events == nil {
+			return nil
+		}
+		return outbox.Add(ctx, tx, events(user)...)
+	})
 
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" { // unique_violation

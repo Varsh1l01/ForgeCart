@@ -12,10 +12,14 @@ import (
 	"github.com/ayushdevani/forgecart/pkg/config"
 	"github.com/ayushdevani/forgecart/pkg/grpcserver"
 	"github.com/ayushdevani/forgecart/pkg/kafka"
+	"github.com/ayushdevani/forgecart/pkg/outbox"
 	"github.com/ayushdevani/forgecart/services/order-service/handler"
 	"github.com/ayushdevani/forgecart/services/order-service/repository"
 	"github.com/ayushdevani/forgecart/services/order-service/service"
 )
+
+// partitions per topic; one consumer per partition processes them in parallel.
+const partitions = 3
 
 //go:embed migrations/*.sql
 var migrations embed.FS
@@ -24,15 +28,12 @@ func main() {
 	port := config.GetEnv("ORDER_SERVICE_PORT", "50054")
 	grpcserver.HandleHealthcheck(port)
 
-	dbURL := config.GetEnv("ORDER_DB_URL", "postgres://forgecart:forgecart_pass@localhost:5432/orders_db?sslmode=disable")
+	dbURL := config.GetEnv("ORDER_DB_URL", "postgres://forgecart:forgecart_pass@localhost:15433/orders_db?sslmode=disable")
 	kafkaBrokers := config.GetEnv("KAFKA_BROKERS", "localhost:9092")
-	kafkaTopic := config.GetEnv("KAFKA_TOPIC", "notifications")
 
 	addrs := handler.ServiceAddresses{
 		Cart:      config.GetEnv("CART_SERVICE_ADDR", "localhost:50053"),
-		User:      config.GetEnv("USER_SERVICE_ADDR", "localhost:50051"),
 		Inventory: config.GetEnv("INVENTORY_SERVICE_ADDR", "localhost:50056"),
-		Payment:   config.GetEnv("PAYMENT_SERVICE_ADDR", "localhost:50055"),
 		Product:   config.GetEnv("PRODUCT_SERVICE_ADDR", "localhost:50052"),
 	}
 
@@ -45,22 +46,28 @@ func main() {
 		log.Fatalf("Failed to run migrations: %v", err)
 	}
 
-	var producer *kafka.Producer
-	if kafkaBrokers != "" {
-		producer = kafka.NewProducer(strings.Split(kafkaBrokers, ","), kafkaTopic)
-		defer producer.Close()
-		log.Printf("Kafka producer connected to %s", kafkaBrokers)
-	}
-
 	svc := service.NewOrderService(repo)
-	h, err := handler.NewOrderHandler(svc, addrs, producer)
+	h, err := handler.NewOrderHandler(svc, addrs)
 	if err != nil {
 		log.Fatalf("Failed to connect to services: %v", err)
 	}
 	defer h.Close()
 
-	log.Printf("Order Service peers: Cart=%s, User=%s, Inventory=%s, Payment=%s, Product=%s",
-		addrs.Cart, addrs.User, addrs.Inventory, addrs.Payment, addrs.Product)
+	// Event-driven checkout: publish order events from the outbox and react to
+	// inventory and payment events.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	brokers := strings.Split(kafkaBrokers, ",")
+	if err := kafka.EnsureTopics(ctx, brokers, partitions, kafka.AllTopics...); err != nil {
+		log.Fatalf("Kafka: %v", err)
+	}
+	producer := kafka.NewProducer(brokers)
+	defer producer.Close()
+	go outbox.NewRelay(repo.Pool(), producer).Run(ctx)
+	go kafka.ConsumeGroup(ctx, brokers, "order-service", partitions, h.HandleEvent, kafka.TopicInventory, kafka.TopicPayments)
+
+	log.Printf("Order Service peers: Cart=%s, Inventory=%s, Product=%s, Kafka=%s",
+		addrs.Cart, addrs.Inventory, addrs.Product, kafkaBrokers)
 	grpcserver.Serve("Order Service", port, func(s *grpc.Server) {
 		gen.RegisterOrderServiceServer(s, h)
 	})

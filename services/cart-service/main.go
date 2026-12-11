@@ -4,10 +4,10 @@ import (
 	"log"
 
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 
 	"github.com/ayushdevani/forgecart/gen"
 	"github.com/ayushdevani/forgecart/pkg/config"
+	"github.com/ayushdevani/forgecart/pkg/grpcclient"
 	"github.com/ayushdevani/forgecart/pkg/grpcserver"
 	"github.com/ayushdevani/forgecart/services/cart-service/handler"
 	"github.com/ayushdevani/forgecart/services/cart-service/repository"
@@ -27,7 +27,7 @@ func main() {
 	}
 	defer repo.Close()
 
-	productConn, err := grpc.NewClient(productAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	productConn, err := grpcclient.New(productAddr)
 	if err != nil {
 		log.Fatalf("Failed to create product-service client: %v", err)
 	}

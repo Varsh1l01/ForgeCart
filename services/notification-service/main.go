@@ -2,132 +2,127 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"log"
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
+	"time"
 
+	"github.com/ayushdevani/forgecart/gen"
 	"github.com/ayushdevani/forgecart/pkg/config"
+	"github.com/ayushdevani/forgecart/pkg/grpcclient"
 	"github.com/ayushdevani/forgecart/pkg/kafka"
 	"github.com/ayushdevani/forgecart/services/notification-service/email"
 )
 
-// Event data structures
-type UserRegisteredData struct {
-	UserID    string `json:"user_id"`
-	Email     string `json:"email"`
-	FirstName string `json:"first_name"`
-}
+// Notifier turns domain events into e-mails. Events carry user IDs; e-mail
+// addresses are looked up from user-service (and cached).
+type Notifier struct {
+	mail  *email.EmailService
+	users gen.UserServiceClient
 
-type OrderCreatedData struct {
-	OrderID string  `json:"order_id"`
-	UserID  string  `json:"user_id"`
-	Email   string  `json:"email"`
-	Total   float64 `json:"total"`
-}
-
-type OrderStatusUpdatedData struct {
-	OrderID string `json:"order_id"`
-	UserID  string `json:"user_id"`
-	Email   string `json:"email"`
-	Status  string `json:"status"`
-}
-
-type PaymentEventData struct {
-	PaymentID string  `json:"payment_id"`
-	OrderID   string  `json:"order_id"`
-	UserID    string  `json:"user_id"`
-	Email     string  `json:"email"`
-	Amount    float64 `json:"amount"`
+	mu     sync.Mutex
+	emails map[string]string
 }
 
 func main() {
-	brokers := config.GetEnv("KAFKA_BROKERS", "localhost:9092")
-	topic := config.GetEnv("KAFKA_TOPIC", "notifications")
+	brokers := strings.Split(config.GetEnv("KAFKA_BROKERS", "localhost:9092"), ",")
 	groupID := config.GetEnv("KAFKA_GROUP_ID", "notification-service")
+	userAddr := config.GetEnv("USER_SERVICE_ADDR", "localhost:50051")
 
-	emailSvc := email.NewEmailService()
-	consumer := kafka.NewConsumer(strings.Split(brokers, ","), topic, groupID)
-	defer consumer.Close()
+	conn, err := grpcclient.New(userAddr)
+	if err != nil {
+		log.Fatalf("Failed to create user-service client: %v", err)
+	}
+	defer conn.Close()
+
+	n := &Notifier{
+		mail:   email.NewEmailService(),
+		users:  gen.NewUserServiceClient(conn),
+		emails: map[string]string{},
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-
-	// Graceful shutdown
 	go func() {
-		sigChan := make(chan os.Signal, 1)
-		signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
-		<-sigChan
+		sig := make(chan os.Signal, 1)
+		signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
+		<-sig
 		log.Println("Shutting down Notification Service...")
 		cancel()
 	}()
 
-	log.Printf("Notification Service started, consuming from topic: %s", topic)
-
-	err := consumer.Consume(ctx, func(ctx context.Context, event kafka.Event) error {
-		return handleEvent(emailSvc, event)
-	})
-
-	if err != nil && err != context.Canceled {
-		log.Fatalf("Consumer error: %v", err)
+	if err := kafka.EnsureTopics(ctx, brokers, 3, kafka.AllTopics...); err != nil {
+		log.Fatalf("Kafka: %v", err)
 	}
+	topics := []string{kafka.TopicUsers, kafka.TopicOrders, kafka.TopicPayments}
+	log.Printf("Notification Service started, consuming %v", topics)
+	kafka.ConsumeGroup(ctx, brokers, groupID, 3, n.Handle, topics...)
 }
 
-func handleEvent(emailSvc *email.EmailService, event kafka.Event) error {
-	log.Printf("[EVENT] Type: %s", event.Type)
-	if event.Data == nil {
-		log.Printf("[WARN] Event %s has no data", event.Type)
-		return nil
+// emailFor returns the user's e-mail address, or "" if it cannot be found.
+func (n *Notifier) emailFor(ctx context.Context, userID string) (string, error) {
+	n.mu.Lock()
+	addr, ok := n.emails[userID]
+	n.mu.Unlock()
+	if ok {
+		return addr, nil
 	}
+	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	user, err := n.users.GetUser(cctx, &gen.GetUserRequest{Id: userID})
+	if err != nil {
+		return "", err // retried by the consumer
+	}
+	n.mu.Lock()
+	n.emails[userID] = user.Email
+	n.mu.Unlock()
+	return user.Email, nil
+}
+
+func (n *Notifier) Handle(ctx context.Context, event kafka.Event) error {
+	log.Printf("[EVENT] Type: %s", event.Type)
 
 	switch event.Type {
-	case "user.registered":
-		var data UserRegisteredData
-		if err := unmarshalData(event.Data, &data); err != nil {
+	case kafka.UserRegistered:
+		var e kafka.UserEvent
+		if err := event.Decode(&e); err != nil {
+			return nil
+		}
+		return n.mail.SendWelcome(e.Email, e.FirstName)
+
+	case kafka.OrderCreated, kafka.OrderStatusUpdated:
+		var e kafka.OrderEvent
+		if err := event.Decode(&e); err != nil {
+			return nil
+		}
+		to, err := n.emailFor(ctx, e.UserID)
+		if err != nil {
 			return err
 		}
-		return emailSvc.SendWelcome(data.Email, data.FirstName)
+		if event.Type == kafka.OrderCreated {
+			return n.mail.SendOrderConfirmation(to, e.OrderID, e.Total)
+		}
+		status := e.Status
+		if e.Reason != "" {
+			status += " (" + e.Reason + ")"
+		}
+		return n.mail.SendOrderStatusUpdate(to, e.OrderID, status)
 
-	case "order.created":
-		var data OrderCreatedData
-		if err := unmarshalData(event.Data, &data); err != nil {
+	case kafka.PaymentCompleted, kafka.PaymentFailed:
+		var e kafka.PaymentEvent
+		if err := event.Decode(&e); err != nil {
+			return nil
+		}
+		to, err := n.emailFor(ctx, e.UserID)
+		if err != nil {
 			return err
 		}
-		return emailSvc.SendOrderConfirmation(data.Email, data.OrderID, data.Total)
-
-	case "order.status.updated":
-		var data OrderStatusUpdatedData
-		if err := unmarshalData(event.Data, &data); err != nil {
-			return err
+		if event.Type == kafka.PaymentCompleted {
+			return n.mail.SendPaymentReceipt(to, e.PaymentID, e.OrderID, e.Amount)
 		}
-		return emailSvc.SendOrderStatusUpdate(data.Email, data.OrderID, data.Status)
-
-	case "payment.completed":
-		var data PaymentEventData
-		if err := unmarshalData(event.Data, &data); err != nil {
-			return err
-		}
-		return emailSvc.SendPaymentReceipt(data.Email, data.PaymentID, data.OrderID, data.Amount)
-
-	case "payment.failed":
-		var data PaymentEventData
-		if err := unmarshalData(event.Data, &data); err != nil {
-			return err
-		}
-		return emailSvc.SendPaymentFailed(data.Email, data.OrderID, data.Amount)
-
-	default:
-		log.Printf("[WARN] Unknown event type: %s", event.Type)
+		return n.mail.SendPaymentFailed(to, e.OrderID, e.Amount)
 	}
-
 	return nil
-}
-
-func unmarshalData(data interface{}, target interface{}) error {
-	bytes, err := json.Marshal(data)
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(bytes, target)
 }

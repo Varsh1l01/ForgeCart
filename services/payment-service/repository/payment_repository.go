@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ayushdevani/forgecart/pkg/migrate"
+	"github.com/ayushdevani/forgecart/pkg/outbox"
 )
 
 var (
@@ -40,8 +41,14 @@ func NewPaymentRepository(dbURL string) (*PaymentRepository, error) {
 }
 
 func (r *PaymentRepository) Migrate(ctx context.Context, fsys fs.FS) error {
-	return migrate.Run(ctx, r.pool.Exec, fsys)
+	if err := migrate.Run(ctx, r.pool.Exec, fsys); err != nil {
+		return err
+	}
+	return outbox.EnsureSchema(ctx, r.pool)
 }
+
+// Pool exposes the connection pool for the outbox relay.
+func (r *PaymentRepository) Pool() *pgxpool.Pool { return r.pool }
 
 const paymentColumns = `id, order_id, user_id, amount, status, created_at`
 
@@ -85,16 +92,19 @@ func (r *PaymentRepository) GetByID(ctx context.Context, id string) (*Payment, e
 	return scanPayment(r.pool.QueryRow(ctx, `SELECT `+paymentColumns+` FROM payments WHERE id = $1`, id))
 }
 
-// UpdateStatus changes the status only if it is still `from`.
-func (r *PaymentRepository) UpdateStatus(ctx context.Context, id, from, to string) error {
-	tag, err := r.pool.Exec(ctx, "UPDATE payments SET status = $3 WHERE id = $1 AND status = $2", id, from, to)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrStatusConflict
-	}
-	return nil
+// UpdateStatus changes the status only if it is still `from`, writing events
+// to the outbox in the same transaction.
+func (r *PaymentRepository) UpdateStatus(ctx context.Context, id, from, to string, events ...outbox.Message) error {
+	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, "UPDATE payments SET status = $3 WHERE id = $1 AND status = $2", id, from, to)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrStatusConflict
+		}
+		return outbox.Add(ctx, tx, events...)
+	})
 }
 
 func (r *PaymentRepository) Close() {

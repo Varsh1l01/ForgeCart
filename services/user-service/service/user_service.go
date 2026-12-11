@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"net/mail"
 	"strings"
 	"time"
@@ -13,6 +12,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/ayushdevani/forgecart/pkg/kafka"
+	"github.com/ayushdevani/forgecart/pkg/outbox"
 	"github.com/ayushdevani/forgecart/services/user-service/repository"
 )
 
@@ -33,18 +33,17 @@ const (
 type UserService struct {
 	repo        *repository.UserRepository
 	jwtSecret   string
-	producer    *kafka.Producer
 	adminEmails map[string]bool
 }
 
-func NewUserService(repo *repository.UserRepository, jwtSecret string, producer *kafka.Producer, adminEmails []string) *UserService {
+func NewUserService(repo *repository.UserRepository, jwtSecret string, adminEmails []string) *UserService {
 	admins := map[string]bool{}
 	for _, e := range adminEmails {
 		if e = NormalizeEmail(e); e != "" {
 			admins[e] = true
 		}
 	}
-	return &UserService{repo: repo, jwtSecret: jwtSecret, producer: producer, adminEmails: admins}
+	return &UserService{repo: repo, jwtSecret: jwtSecret, adminEmails: admins}
 }
 
 func NormalizeEmail(email string) string {
@@ -103,7 +102,14 @@ func (s *UserService) Register(ctx context.Context, email, password, firstName, 
 		LastName:  strings.TrimSpace(lastName),
 		Role:      role,
 	}
-	if err := s.repo.Create(ctx, user); err != nil {
+	if err := s.repo.Create(ctx, user, func(u *repository.User) []outbox.Message {
+		return []outbox.Message{{
+			Topic: kafka.TopicUsers,
+			Key:   u.ID,
+			Type:  kafka.UserRegistered,
+			Data:  kafka.UserEvent{UserID: u.ID, Email: u.Email, FirstName: u.FirstName},
+		}}
+	}); err != nil {
 		if errors.Is(err, repository.ErrDuplicate) {
 			return nil, "", ErrUserExists
 		}
@@ -113,20 +119,6 @@ func (s *UserService) Register(ctx context.Context, email, password, firstName, 
 	token, err := s.generateToken(user)
 	if err != nil {
 		return nil, "", err
-	}
-
-	if s.producer != nil {
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancel()
-			if err := s.producer.Publish(ctx, "user.registered", map[string]interface{}{
-				"user_id":    user.ID,
-				"email":      user.Email,
-				"first_name": user.FirstName,
-			}); err != nil {
-				log.Printf("Failed to publish user.registered event: %v", err)
-			}
-		}()
 	}
 
 	return user, token, nil

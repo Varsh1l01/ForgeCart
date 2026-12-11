@@ -7,6 +7,8 @@ import (
 	"math"
 	"strings"
 
+	"github.com/ayushdevani/forgecart/pkg/kafka"
+	"github.com/ayushdevani/forgecart/pkg/outbox"
 	"github.com/ayushdevani/forgecart/services/order-service/repository"
 )
 
@@ -85,10 +87,28 @@ func (s *OrderService) Create(ctx context.Context, userID, shippingAddress strin
 		TotalAmount:     math.Round(total*100) / 100,
 		Items:           items,
 	}
-	if err := s.repo.Create(ctx, order); err != nil {
+	if err := s.repo.Create(ctx, order, func(o *repository.Order) []outbox.Message {
+		return []outbox.Message{orderEvent(kafka.OrderCreated, o, "")}
+	}); err != nil {
 		return nil, err
 	}
 	return order, nil
+}
+
+// orderEvent builds an event about an order, keyed by order ID.
+func orderEvent(eventType string, o *repository.Order, reason string) outbox.Message {
+	lines := make([]kafka.OrderLine, 0, len(o.Items))
+	for _, it := range o.Items {
+		lines = append(lines, kafka.OrderLine{ProductID: it.ProductID, Quantity: it.Quantity})
+	}
+	return outbox.Message{
+		Topic: kafka.TopicOrders,
+		Key:   o.ID,
+		Type:  eventType,
+		Data: kafka.OrderEvent{
+			OrderID: o.ID, UserID: o.UserID, Status: o.Status, Total: o.TotalAmount, Items: lines, Reason: reason,
+		},
+	}
 }
 
 func (s *OrderService) GetByID(ctx context.Context, id string) (*repository.Order, error) {
@@ -113,6 +133,12 @@ func (s *OrderService) ListByUserID(ctx context.Context, userID string, page, li
 // updated order and the previous status. Setting the current status again is
 // a no-op (changed=false).
 func (s *OrderService) UpdateStatus(ctx context.Context, id, status string) (order *repository.Order, changed bool, err error) {
+	return s.Transition(ctx, id, status, "")
+}
+
+// Transition is UpdateStatus with a reason that is included in the
+// order.status.updated event (e.g. why an order was cancelled).
+func (s *OrderService) Transition(ctx context.Context, id, status, reason string) (order *repository.Order, changed bool, err error) {
 	if !IsValidStatus(status) {
 		return nil, false, fmt.Errorf("%w: unknown status %q", ErrInvalidInput, status)
 	}
@@ -126,12 +152,13 @@ func (s *OrderService) UpdateStatus(ctx context.Context, id, status string) (ord
 	if !CanTransition(order.Status, status) {
 		return nil, false, fmt.Errorf("%w: %s -> %s", ErrInvalidTransition, order.Status, status)
 	}
-	if err := s.repo.UpdateStatus(ctx, id, order.Status, status); err != nil {
+	from := order.Status
+	order.Status = status
+	if err := s.repo.UpdateStatus(ctx, id, from, status, orderEvent(kafka.OrderStatusUpdated, order, reason)); err != nil {
 		if errors.Is(err, repository.ErrStatusConflict) {
 			return nil, false, ErrConcurrentUpdate
 		}
 		return nil, false, err
 	}
-	order.Status = status
 	return order, true, nil
 }

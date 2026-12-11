@@ -35,7 +35,7 @@ func loadOwnedOrder(ctx context.Context, w http.ResponseWriter, client gen.Order
 
 // CreateOrder godoc
 // @Summary      Create a new order
-// @Description  Checks out the user's cart: prices are re-read from the catalogue, stock is reserved, the cart is cleared and a pending payment is created
+// @Description  Checks out the user's cart: prices are re-read from the catalogue and the order is stored as pending. The rest is event-driven over Kafka: inventory-service reserves the stock (or the order is cancelled if it cannot), then payment-service creates the pending payment
 // @Tags         order-service
 // @Accept       json
 // @Produce      json
@@ -139,7 +139,7 @@ func CancelOrder(client gen.OrderServiceClient) http.HandlerFunc {
 
 // UpdateOrderStatus godoc
 // @Summary      Update order status
-// @Description  Moves an order through its lifecycle: pending→confirmed|cancelled, confirmed→shipped|cancelled, shipped→delivered. Shipping consumes reserved stock; cancelling releases it (Admin only)
+// @Description  Moves an order through its lifecycle: pending→confirmed|cancelled, confirmed→shipped|cancelled, shipped→delivered. The order.status.updated event makes inventory-service consume (shipped) or release (cancelled) the reserved stock (Admin only)
 // @Tags         order-service
 // @Accept       json
 // @Produce      json

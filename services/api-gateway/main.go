@@ -15,10 +15,10 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	httpSwagger "github.com/swaggo/http-swagger"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 
 	"github.com/ayushdevani/forgecart/gen"
 	"github.com/ayushdevani/forgecart/pkg/config"
+	"github.com/ayushdevani/forgecart/pkg/grpcclient"
 	"github.com/ayushdevani/forgecart/pkg/health"
 	authMw "github.com/ayushdevani/forgecart/pkg/middleware"
 	"github.com/ayushdevani/forgecart/services/api-gateway/handlers"
@@ -62,7 +62,7 @@ func main() {
 	var conns []*grpc.ClientConn
 	connect := func(env, def string) *grpc.ClientConn {
 		addr := config.GetEnv(env, def)
-		conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+		conn, err := grpcclient.New(addr)
 		if err != nil {
 			log.Fatalf("Failed to create client for %s: %v", addr, err)
 		}

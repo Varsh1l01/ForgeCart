@@ -22,7 +22,7 @@ func main() {
 	port := config.GetEnv("PRODUCT_SERVICE_PORT", "50052")
 	grpcserver.HandleHealthcheck(port)
 
-	dbURL := config.GetEnv("PRODUCT_DB_URL", "postgres://forgecart:forgecart_pass@localhost:5432/products_db?sslmode=disable")
+	dbURL := config.GetEnv("PRODUCT_DB_URL", "postgres://forgecart:forgecart_pass@localhost:15432/products_db?sslmode=disable")
 
 	repo, err := repository.NewProductRepository(dbURL)
 	if err != nil {

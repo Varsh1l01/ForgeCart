@@ -93,12 +93,34 @@ func stock(t *testing.T, productID string) (available, reserved float64) {
 	return num(s["available"]), num(s["reserved"])
 }
 
+// wantStock waits until the product's stock matches: reservations, releases and
+// commits happen asynchronously (Kafka events), so they settle shortly after
+// the request that triggers them.
 func wantStock(t *testing.T, productID string, available, reserved float64) {
 	t.Helper()
-	a, r := stock(t, productID)
-	if a != available || r != reserved {
-		t.Fatalf("stock of %s = %v/%v, want available %v reserved %v", productID, a, r, available, reserved)
+	var a, r float64
+	for i := 0; i < 100; i++ {
+		if a, r = stock(t, productID); a == available && r == reserved {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
+	t.Fatalf("stock of %s = %v/%v, want available %v reserved %v", productID, a, r, available, reserved)
+}
+
+// waitOrderStatus waits until the order reaches the given status.
+func waitOrderStatus(t *testing.T, token, orderID, want string) obj {
+	t.Helper()
+	var o obj
+	for i := 0; i < 100; i++ {
+		o = expect(t, "GET", "/api/orders/"+orderID, token, nil, 200)
+		if o["status"] == want {
+			return o
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatalf("order %s status = %v, want %s", orderID, o["status"], want)
+	return nil
 }
 
 func createProduct(t *testing.T, admin, name string, price float64, stock int) string {
@@ -216,9 +238,7 @@ func TestEndToEnd(t *testing.T) {
 		payment := waitForPayment(t, alice, orderID)
 		expect(t, "PUT", "/api/payments/"+str(payment["id"])+"/status", admin, obj{"status": "succeeded"}, 400)
 		expect(t, "PUT", "/api/payments/"+str(payment["id"])+"/status", admin, obj{"status": "completed"}, 200)
-		if o := expect(t, "GET", "/api/orders/"+orderID, alice, nil, 200); o["status"] != "confirmed" {
-			t.Fatalf("order status = %v, want confirmed", o["status"])
-		}
+		waitOrderStatus(t, alice, orderID, "confirmed")
 		expect(t, "PUT", "/api/payments/"+str(payment["id"])+"/status", admin, obj{"status": "failed"}, 409)
 
 		expect(t, "PUT", "/api/orders/"+orderID+"/status", admin, obj{"status": "delivered"}, 409) // must ship first
@@ -245,9 +265,7 @@ func TestEndToEnd(t *testing.T) {
 		wantStock(t, pad, 3, 2)
 		payment := waitForPayment(t, alice, str(order["id"]))
 		expect(t, "PUT", "/api/payments/"+str(payment["id"])+"/status", admin, obj{"status": "failed"}, 200)
-		if o := expect(t, "GET", "/api/orders/"+str(order["id"]), alice, nil, 200); o["status"] != "cancelled" {
-			t.Fatalf("order status = %v, want cancelled", o["status"])
-		}
+		waitOrderStatus(t, alice, str(order["id"]), "cancelled")
 		wantStock(t, pad, 5, 0)
 	})
 
@@ -258,6 +276,60 @@ func TestEndToEnd(t *testing.T) {
 		wantStock(t, pad, 5, 0)
 		wantStock(t, mouse, 8, 0)
 		expect(t, "DELETE", "/api/cart", alice, nil, 200)
+	})
+
+	t.Run("concurrent checkouts: saga cancels the order that loses the race", func(t *testing.T) {
+		scarce := createProduct(t, admin, fmt.Sprintf("E2E Scarce %d", runID), 10.00, 3)
+		buyers := []string{auth(t, fmt.Sprintf("carol-%d@e2e.test", runID)), auth(t, fmt.Sprintf("dave-%d@e2e.test", runID))}
+		for _, b := range buyers {
+			addToCart(t, b, scarce, 3)
+		}
+		type result struct {
+			code  int
+			order obj
+		}
+		results := make(chan result, len(buyers))
+		for _, b := range buyers {
+			go func(token string) {
+				code, o := call(t, "POST", "/api/orders", token, nil)
+				results <- result{code, o}
+			}(b)
+		}
+		var orders []string
+		for range buyers {
+			r := <-results
+			switch r.code {
+			case 201:
+				orders = append(orders, str(r.order["id"]))
+			case 409: // rejected by the stock pre-check
+			default:
+				t.Fatalf("checkout = %d: %v", r.code, r.order)
+			}
+		}
+		if len(orders) == 0 {
+			t.Fatal("no checkout succeeded")
+		}
+		// Exactly one order may hold the 3 units; any other is cancelled by the
+		// inventory.reservation_failed event and never gets a payment.
+		wantStock(t, scarce, 0, 3)
+		live := 0
+		for _, id := range orders {
+			for i := 0; i < 100; i++ {
+				o := expect(t, "GET", "/api/orders/"+id, admin, nil, 200)
+				if o["status"] == "cancelled" {
+					expect(t, "GET", "/api/payments/order/"+id, admin, nil, 404)
+					break
+				}
+				if code, _ := call(t, "GET", "/api/payments/order/"+id, admin, nil); code == 200 {
+					live++
+					break
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+		}
+		if live != 1 {
+			t.Fatalf("%d orders hold stock, want exactly 1", live)
+		}
 	})
 
 	t.Run("price changes apply at checkout", func(t *testing.T) {

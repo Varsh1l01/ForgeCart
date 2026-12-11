@@ -419,7 +419,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Checks out the user's cart: prices are re-read from the catalogue, stock is reserved, the cart is cleared and a pending payment is created",
+                "description": "Checks out the user's cart: prices are re-read from the catalogue and the order is stored as pending. The rest is event-driven over Kafka: inventory-service reserves the stock (or the order is cancelled if it cannot), then payment-service creates the pending payment",
                 "consumes": [
                     "application/json"
                 ],
@@ -573,7 +573,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Moves an order through its lifecycle: pending→confirmed|cancelled, confirmed→shipped|cancelled, shipped→delivered. Shipping consumes reserved stock; cancelling releases it (Admin only)",
+                "description": "Moves an order through its lifecycle: pending→confirmed|cancelled, confirmed→shipped|cancelled, shipped→delivered. The order.status.updated event makes inventory-service consume (shipped) or release (cancelled) the reserved stock (Admin only)",
                 "consumes": [
                     "application/json"
                 ],
@@ -643,7 +643,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns the pending payment for one of the user's orders, creating it if needed. Idempotent: an order has exactly one payment and its amount is the order total",
+                "description": "Returns the payment of one of the user's orders. Payments are created asynchronously by the checkout saga once stock is reserved (inventory.reserved event); until then this returns 409. An order has exactly one payment and its amount is the order total",
                 "consumes": [
                     "application/json"
                 ],
@@ -653,7 +653,7 @@ const docTemplate = `{
                 "tags": [
                     "payment-service"
                 ],
-                "summary": "Get or create the payment for an order",
+                "summary": "Get the payment for an order",
                 "parameters": [
                     {
                         "description": "Order to pay",
@@ -691,7 +691,7 @@ const docTemplate = `{
                         }
                     },
                     "409": {
-                        "description": "order is cancelled",
+                        "description": "order is cancelled / payment not ready yet",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorResponse"
                         }
@@ -752,7 +752,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Settles a pending payment. \"completed\" confirms the order; \"failed\" cancels the order and releases its stock (Admin only; stands in for a payment-provider webhook)",
+                "description": "Settles a pending payment and emits payment.completed / payment.failed: order-service then confirms or cancels the order, and a cancellation releases the stock (Admin only; stands in for a payment-provider webhook)",
                 "consumes": [
                     "application/json"
                 ],

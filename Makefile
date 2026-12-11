@@ -23,7 +23,7 @@ swagger:
 .PHONY: infra-up
 infra-up:
 	@echo "Starting infrastructure..."
-	docker compose up -d postgres redis zookeeper kafka kafka-ui
+	docker compose up -d users-db products-db orders-db payments-db inventory-db redis zookeeper kafka kafka-ui
 	@echo "Infrastructure started!"
 	@echo "Kafka UI: http://localhost:8090"
 
@@ -117,7 +117,7 @@ help:
 	@echo "  make up             - Build images (one at a time) and start everything"
 	@echo "  make down           - Stop everything"
 	@echo "  make clean          - Stop and remove all data"
-	@echo "  make infra-up       - Start infrastructure only (Postgres, Redis, Kafka)"
+	@echo "  make infra-up       - Start infrastructure only (5 Postgres instances, Redis, Kafka)"
 	@echo "  make test           - Run unit tests for all modules"
 	@echo "  make e2e            - Run end-to-end tests against the running stack"
 	@echo "  make loadtest       - Run the k6 load test (VUS=300 DURATION=2m by default)"

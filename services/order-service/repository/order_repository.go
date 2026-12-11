@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ayushdevani/forgecart/pkg/migrate"
+	"github.com/ayushdevani/forgecart/pkg/outbox"
 )
 
 var (
@@ -51,11 +52,18 @@ func NewOrderRepository(dbURL string) (*OrderRepository, error) {
 }
 
 func (r *OrderRepository) Migrate(ctx context.Context, fsys fs.FS) error {
-	return migrate.Run(ctx, r.pool.Exec, fsys)
+	if err := migrate.Run(ctx, r.pool.Exec, fsys); err != nil {
+		return err
+	}
+	return outbox.EnsureSchema(ctx, r.pool)
 }
 
-// Create inserts the order and its items in one transaction.
-func (r *OrderRepository) Create(ctx context.Context, order *Order) error {
+// Pool exposes the connection pool for the outbox relay.
+func (r *OrderRepository) Pool() *pgxpool.Pool { return r.pool }
+
+// Create inserts the order, its items and the events built by events (written
+// to the outbox) in one transaction.
+func (r *OrderRepository) Create(ctx context.Context, order *Order, events func(*Order) []outbox.Message) error {
 	order.ID = uuid.New().String()
 	order.CreatedAt = time.Now().UTC()
 	order.UpdatedAt = order.CreatedAt
@@ -78,7 +86,10 @@ func (r *OrderRepository) Create(ctx context.Context, order *Order) error {
 				return err
 			}
 		}
-		return nil
+		if events == nil {
+			return nil
+		}
+		return outbox.Add(ctx, tx, events(order)...)
 	})
 }
 
@@ -174,18 +185,21 @@ func (r *OrderRepository) ListByUserID(ctx context.Context, userID string, page,
 	return orders, total, r.loadItems(ctx, orders)
 }
 
-// UpdateStatus changes the status only if it is still `from` (optimistic concurrency).
-func (r *OrderRepository) UpdateStatus(ctx context.Context, id, from, to string) error {
-	tag, err := r.pool.Exec(ctx, `
-		UPDATE orders SET status = $3, updated_at = NOW() WHERE id = $1 AND status = $2
-	`, id, from, to)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrStatusConflict
-	}
-	return nil
+// UpdateStatus changes the status only if it is still `from` (optimistic
+// concurrency) and writes events to the outbox in the same transaction.
+func (r *OrderRepository) UpdateStatus(ctx context.Context, id, from, to string, events ...outbox.Message) error {
+	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			UPDATE orders SET status = $3, updated_at = NOW() WHERE id = $1 AND status = $2
+		`, id, from, to)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrStatusConflict
+		}
+		return outbox.Add(ctx, tx, events...)
+	})
 }
 
 func (r *OrderRepository) Close() {
