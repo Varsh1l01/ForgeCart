@@ -9,8 +9,8 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"github.com/ayushdevani/forgecart/gen"
-	"github.com/ayushdevani/forgecart/services/cart-service/repository"
+	"github.com/Varsh1l01/ForgeCart/gen"
+	"github.com/Varsh1l01/ForgeCart/services/cart-service/repository"
 )
 
 type memStore struct {

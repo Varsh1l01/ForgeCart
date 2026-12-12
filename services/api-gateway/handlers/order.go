@@ -4,8 +4,8 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/ayushdevani/forgecart/gen"
-	"github.com/ayushdevani/forgecart/pkg/middleware"
+	"github.com/Varsh1l01/ForgeCart/gen"
+	"github.com/Varsh1l01/ForgeCart/pkg/middleware"
 	"github.com/go-chi/chi/v5"
 )
 

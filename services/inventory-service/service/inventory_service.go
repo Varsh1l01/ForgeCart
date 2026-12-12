@@ -7,7 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/ayushdevani/forgecart/services/inventory-service/repository"
+	"github.com/Varsh1l01/ForgeCart/services/inventory-service/repository"
 )
 
 var (

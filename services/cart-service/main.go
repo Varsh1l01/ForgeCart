@@ -5,13 +5,13 @@ import (
 
 	"google.golang.org/grpc"
 
-	"github.com/ayushdevani/forgecart/gen"
-	"github.com/ayushdevani/forgecart/pkg/config"
-	"github.com/ayushdevani/forgecart/pkg/grpcclient"
-	"github.com/ayushdevani/forgecart/pkg/grpcserver"
-	"github.com/ayushdevani/forgecart/services/cart-service/handler"
-	"github.com/ayushdevani/forgecart/services/cart-service/repository"
-	"github.com/ayushdevani/forgecart/services/cart-service/service"
+	"github.com/Varsh1l01/ForgeCart/gen"
+	"github.com/Varsh1l01/ForgeCart/pkg/config"
+	"github.com/Varsh1l01/ForgeCart/pkg/grpcclient"
+	"github.com/Varsh1l01/ForgeCart/pkg/grpcserver"
+	"github.com/Varsh1l01/ForgeCart/services/cart-service/handler"
+	"github.com/Varsh1l01/ForgeCart/services/cart-service/repository"
+	"github.com/Varsh1l01/ForgeCart/services/cart-service/service"
 )
 
 func main() {

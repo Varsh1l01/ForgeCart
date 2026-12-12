@@ -4,7 +4,7 @@ import (
 	"context"
 	"log"
 
-	"github.com/ayushdevani/forgecart/pkg/kafka"
+	"github.com/Varsh1l01/ForgeCart/pkg/kafka"
 )
 
 // HandleEvent creates the pending payment once the order's stock is reserved

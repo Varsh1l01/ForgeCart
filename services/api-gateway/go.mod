@@ -1,4 +1,4 @@
-module github.com/ayushdevani/forgecart/services/api-gateway
+module github.com/Varsh1l01/ForgeCart/services/api-gateway
 
 go 1.24.0
 

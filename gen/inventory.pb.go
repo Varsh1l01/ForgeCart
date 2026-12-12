@@ -523,8 +523,8 @@ const file_inventory_proto_rawDesc = "" +
 	"\vUpdateStock\x12\x1d.inventory.UpdateStockRequest\x1a\x10.inventory.Stock\x12O\n" +
 	"\fReserveStock\x12\x1e.inventory.ReserveStockRequest\x1a\x1f.inventory.ReserveStockResponse\x12O\n" +
 	"\fReleaseStock\x12\x1e.inventory.ReleaseStockRequest\x1a\x1f.inventory.ReleaseStockResponse\x12L\n" +
-	"\vCommitStock\x12\x1d.inventory.CommitStockRequest\x1a\x1e.inventory.CommitStockResponseB\x89\x01\n" +
-	"\rcom.inventoryB\x0eInventoryProtoP\x01Z$github.com/ayushdevani/forgecart/gen\xa2\x02\x03IXX\xaa\x02\tInventory\xca\x02\tInventory\xe2\x02\x15Inventory\\GPBMetadata\xea\x02\tInventoryb\x06proto3"
+	"\vCommitStock\x12\x1d.inventory.CommitStockRequest\x1a\x1e.inventory.CommitStockResponseB\x87\x01\n" +
+	"\rcom.inventoryB\x0eInventoryProtoP\x01Z\"github.com/Varsh1l01/ForgeCart/gen\xa2\x02\x03IXX\xaa\x02\tInventory\xca\x02\tInventory\xe2\x02\x15Inventory\\GPBMetadata\xea\x02\tInventoryb\x06proto3"
 
 var (
 	file_inventory_proto_rawDescOnce sync.Once

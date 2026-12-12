@@ -5,9 +5,9 @@ import (
 	"errors"
 	"log"
 
-	"github.com/ayushdevani/forgecart/pkg/kafka"
-	"github.com/ayushdevani/forgecart/pkg/outbox"
-	"github.com/ayushdevani/forgecart/services/inventory-service/repository"
+	"github.com/Varsh1l01/ForgeCart/pkg/kafka"
+	"github.com/Varsh1l01/ForgeCart/pkg/outbox"
+	"github.com/Varsh1l01/ForgeCart/services/inventory-service/repository"
 )
 
 // EventHandler reacts to order events:

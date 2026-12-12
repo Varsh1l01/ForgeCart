@@ -18,7 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	kafkago "github.com/segmentio/kafka-go"
 
-	"github.com/ayushdevani/forgecart/pkg/kafka"
+	"github.com/Varsh1l01/ForgeCart/pkg/kafka"
 )
 
 // Schema creates the outbox and processed_events tables.

@@ -441,8 +441,8 @@ const file_cart_proto_rawDesc = "" +
 	"\n" +
 	"RemoveItem\x12\x17.cart.RemoveItemRequest\x1a\n" +
 	".cart.Cart\x12<\n" +
-	"\tClearCart\x12\x16.cart.ClearCartRequest\x1a\x17.cart.ClearCartResponseBk\n" +
-	"\bcom.cartB\tCartProtoP\x01Z$github.com/ayushdevani/forgecart/gen\xa2\x02\x03CXX\xaa\x02\x04Cart\xca\x02\x04Cart\xe2\x02\x10Cart\\GPBMetadata\xea\x02\x04Cartb\x06proto3"
+	"\tClearCart\x12\x16.cart.ClearCartRequest\x1a\x17.cart.ClearCartResponseBi\n" +
+	"\bcom.cartB\tCartProtoP\x01Z\"github.com/Varsh1l01/ForgeCart/gen\xa2\x02\x03CXX\xaa\x02\x04Cart\xca\x02\x04Cart\xe2\x02\x10Cart\\GPBMetadata\xea\x02\x04Cartb\x06proto3"
 
 var (
 	file_cart_proto_rawDescOnce sync.Once

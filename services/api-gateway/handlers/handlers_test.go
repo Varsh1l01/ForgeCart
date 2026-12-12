@@ -13,8 +13,8 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"github.com/ayushdevani/forgecart/gen"
-	"github.com/ayushdevani/forgecart/pkg/middleware"
+	"github.com/Varsh1l01/ForgeCart/gen"
+	"github.com/Varsh1l01/ForgeCart/pkg/middleware"
 )
 
 // fakeOrders implements only the RPCs the tests use; the embedded interface

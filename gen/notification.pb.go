@@ -155,8 +155,8 @@ const file_notification_proto_rawDesc = "" +
 	"\asuccess\x18\x01 \x01(\bR\asuccess\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage2x\n" +
 	"\x13NotificationService\x12a\n" +
-	"\x10SendNotification\x12%.notification.SendNotificationRequest\x1a&.notification.SendNotificationResponseB\x9b\x01\n" +
-	"\x10com.notificationB\x11NotificationProtoP\x01Z$github.com/ayushdevani/forgecart/gen\xa2\x02\x03NXX\xaa\x02\fNotification\xca\x02\fNotification\xe2\x02\x18Notification\\GPBMetadata\xea\x02\fNotificationb\x06proto3"
+	"\x10SendNotification\x12%.notification.SendNotificationRequest\x1a&.notification.SendNotificationResponseB\x99\x01\n" +
+	"\x10com.notificationB\x11NotificationProtoP\x01Z\"github.com/Varsh1l01/ForgeCart/gen\xa2\x02\x03NXX\xaa\x02\fNotification\xca\x02\fNotification\xe2\x02\x18Notification\\GPBMetadata\xea\x02\fNotificationb\x06proto3"
 
 var (
 	file_notification_proto_rawDescOnce sync.Once

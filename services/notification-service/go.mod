@@ -1,4 +1,4 @@
-module github.com/ayushdevani/forgecart/services/notification-service
+module github.com/Varsh1l01/ForgeCart/services/notification-service
 
 go 1.24.0
 

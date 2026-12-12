@@ -5,8 +5,8 @@ import (
 	"errors"
 	"log"
 
-	"github.com/ayushdevani/forgecart/pkg/kafka"
-	"github.com/ayushdevani/forgecart/services/order-service/service"
+	"github.com/Varsh1l01/ForgeCart/pkg/kafka"
+	"github.com/Varsh1l01/ForgeCart/services/order-service/service"
 )
 
 // HandleEvent drives the order state machine from inventory and payment events:

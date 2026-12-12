@@ -8,14 +8,14 @@ import (
 
 	"google.golang.org/grpc"
 
-	"github.com/ayushdevani/forgecart/gen"
-	"github.com/ayushdevani/forgecart/pkg/config"
-	"github.com/ayushdevani/forgecart/pkg/grpcserver"
-	"github.com/ayushdevani/forgecart/pkg/kafka"
-	"github.com/ayushdevani/forgecart/pkg/outbox"
-	"github.com/ayushdevani/forgecart/services/payment-service/handler"
-	"github.com/ayushdevani/forgecart/services/payment-service/repository"
-	"github.com/ayushdevani/forgecart/services/payment-service/service"
+	"github.com/Varsh1l01/ForgeCart/gen"
+	"github.com/Varsh1l01/ForgeCart/pkg/config"
+	"github.com/Varsh1l01/ForgeCart/pkg/grpcserver"
+	"github.com/Varsh1l01/ForgeCart/pkg/kafka"
+	"github.com/Varsh1l01/ForgeCart/pkg/outbox"
+	"github.com/Varsh1l01/ForgeCart/services/payment-service/handler"
+	"github.com/Varsh1l01/ForgeCart/services/payment-service/repository"
+	"github.com/Varsh1l01/ForgeCart/services/payment-service/service"
 )
 
 // partitions per topic; one consumer per partition processes them in parallel.

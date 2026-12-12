@@ -6,7 +6,7 @@ import (
 	"net/smtp"
 	"strings"
 
-	"github.com/ayushdevani/forgecart/pkg/config"
+	"github.com/Varsh1l01/ForgeCart/pkg/config"
 )
 
 type EmailService struct {

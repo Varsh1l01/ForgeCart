@@ -1,4 +1,4 @@
-module github.com/ayushdevani/forgecart/pkg
+module github.com/Varsh1l01/ForgeCart/pkg
 
 go 1.24.0
 

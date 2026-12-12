@@ -3,8 +3,8 @@ package handlers
 import (
 	"net/http"
 
-	"github.com/ayushdevani/forgecart/gen"
-	"github.com/ayushdevani/forgecart/pkg/middleware"
+	"github.com/Varsh1l01/ForgeCart/gen"
+	"github.com/Varsh1l01/ForgeCart/pkg/middleware"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )

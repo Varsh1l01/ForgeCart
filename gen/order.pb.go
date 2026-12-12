@@ -482,9 +482,9 @@ const file_order_proto_rawDesc = "" +
 	"\bGetOrder\x12\x16.order.GetOrderRequest\x1a\f.order.Order\x128\n" +
 	"\n" +
 	"ListOrders\x12\x18.order.ListOrdersRequest\x1a\x10.order.OrderList\x12B\n" +
-	"\x11UpdateOrderStatus\x12\x1f.order.UpdateOrderStatusRequest\x1a\f.order.OrderBq\n" +
+	"\x11UpdateOrderStatus\x12\x1f.order.UpdateOrderStatusRequest\x1a\f.order.OrderBo\n" +
 	"\tcom.orderB\n" +
-	"OrderProtoP\x01Z$github.com/ayushdevani/forgecart/gen\xa2\x02\x03OXX\xaa\x02\x05Order\xca\x02\x05Order\xe2\x02\x11Order\\GPBMetadata\xea\x02\x05Orderb\x06proto3"
+	"OrderProtoP\x01Z\"github.com/Varsh1l01/ForgeCart/gen\xa2\x02\x03OXX\xaa\x02\x05Order\xca\x02\x05Order\xe2\x02\x11Order\\GPBMetadata\xea\x02\x05Orderb\x06proto3"
 
 var (
 	file_order_proto_rawDescOnce sync.Once

@@ -7,9 +7,9 @@ import (
 	"math"
 	"strings"
 
-	"github.com/ayushdevani/forgecart/pkg/kafka"
-	"github.com/ayushdevani/forgecart/pkg/outbox"
-	"github.com/ayushdevani/forgecart/services/order-service/repository"
+	"github.com/Varsh1l01/ForgeCart/pkg/kafka"
+	"github.com/Varsh1l01/ForgeCart/pkg/outbox"
+	"github.com/Varsh1l01/ForgeCart/services/order-service/repository"
 )
 
 var (

@@ -10,11 +10,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/ayushdevani/forgecart/gen"
-	"github.com/ayushdevani/forgecart/pkg/config"
-	"github.com/ayushdevani/forgecart/pkg/grpcclient"
-	"github.com/ayushdevani/forgecart/pkg/kafka"
-	"github.com/ayushdevani/forgecart/services/notification-service/email"
+	"github.com/Varsh1l01/ForgeCart/gen"
+	"github.com/Varsh1l01/ForgeCart/pkg/config"
+	"github.com/Varsh1l01/ForgeCart/pkg/grpcclient"
+	"github.com/Varsh1l01/ForgeCart/pkg/kafka"
+	"github.com/Varsh1l01/ForgeCart/services/notification-service/email"
 )
 
 // Notifier turns domain events into e-mails. Events carry user IDs; e-mail

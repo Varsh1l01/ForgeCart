@@ -7,12 +7,12 @@ import (
 
 	"google.golang.org/grpc"
 
-	"github.com/ayushdevani/forgecart/gen"
-	"github.com/ayushdevani/forgecart/pkg/config"
-	"github.com/ayushdevani/forgecart/pkg/grpcserver"
-	"github.com/ayushdevani/forgecart/services/product-service/handler"
-	"github.com/ayushdevani/forgecart/services/product-service/repository"
-	"github.com/ayushdevani/forgecart/services/product-service/service"
+	"github.com/Varsh1l01/ForgeCart/gen"
+	"github.com/Varsh1l01/ForgeCart/pkg/config"
+	"github.com/Varsh1l01/ForgeCart/pkg/grpcserver"
+	"github.com/Varsh1l01/ForgeCart/services/product-service/handler"
+	"github.com/Varsh1l01/ForgeCart/services/product-service/repository"
+	"github.com/Varsh1l01/ForgeCart/services/product-service/service"
 )
 
 //go:embed migrations/*.sql

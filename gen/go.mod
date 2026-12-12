@@ -1,4 +1,4 @@
-module github.com/ayushdevani/forgecart/gen
+module github.com/Varsh1l01/ForgeCart/gen
 
 go 1.24.0
 

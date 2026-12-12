@@ -7,7 +7,7 @@ import (
 	"math"
 	"strings"
 
-	"github.com/ayushdevani/forgecart/services/product-service/repository"
+	"github.com/Varsh1l01/ForgeCart/services/product-service/repository"
 )
 
 var (

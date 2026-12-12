@@ -1,4 +1,4 @@
-module github.com/ayushdevani/forgecart/services/product-service
+module github.com/Varsh1l01/ForgeCart/services/product-service
 
 go 1.24.0
 

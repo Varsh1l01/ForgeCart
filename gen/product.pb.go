@@ -572,8 +572,8 @@ const file_product_proto_rawDesc = "" +
 	"GetProduct\x12\x1a.product.GetProductRequest\x1a\x10.product.Product\x12B\n" +
 	"\fListProducts\x12\x1c.product.ListProductsRequest\x1a\x14.product.ProductList\x12@\n" +
 	"\rUpdateProduct\x12\x1d.product.UpdateProductRequest\x1a\x10.product.Product\x12N\n" +
-	"\rDeleteProduct\x12\x1d.product.DeleteProductRequest\x1a\x1e.product.DeleteProductResponseB}\n" +
-	"\vcom.productB\fProductProtoP\x01Z$github.com/ayushdevani/forgecart/gen\xa2\x02\x03PXX\xaa\x02\aProduct\xca\x02\aProduct\xe2\x02\x13Product\\GPBMetadata\xea\x02\aProductb\x06proto3"
+	"\rDeleteProduct\x12\x1d.product.DeleteProductRequest\x1a\x1e.product.DeleteProductResponseB{\n" +
+	"\vcom.productB\fProductProtoP\x01Z\"github.com/Varsh1l01/ForgeCart/gen\xa2\x02\x03PXX\xaa\x02\aProduct\xca\x02\aProduct\xe2\x02\x13Product\\GPBMetadata\xea\x02\aProductb\x06proto3"
 
 var (
 	file_product_proto_rawDescOnce sync.Once

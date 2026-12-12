@@ -5,9 +5,9 @@ import (
 	"errors"
 	"log"
 
-	"github.com/ayushdevani/forgecart/gen"
-	"github.com/ayushdevani/forgecart/services/product-service/repository"
-	"github.com/ayushdevani/forgecart/services/product-service/service"
+	"github.com/Varsh1l01/ForgeCart/gen"
+	"github.com/Varsh1l01/ForgeCart/services/product-service/repository"
+	"github.com/Varsh1l01/ForgeCart/services/product-service/service"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )

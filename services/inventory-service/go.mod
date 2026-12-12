@@ -1,4 +1,4 @@
-module github.com/ayushdevani/forgecart/services/inventory-service
+module github.com/Varsh1l01/ForgeCart/services/inventory-service
 
 go 1.24.0
 

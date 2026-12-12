@@ -10,7 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/ayushdevani/forgecart/pkg/migrate"
+	"github.com/Varsh1l01/ForgeCart/pkg/migrate"
 )
 
 var ErrNotFound = errors.New("not found")

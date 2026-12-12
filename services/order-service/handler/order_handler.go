@@ -9,10 +9,10 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"github.com/ayushdevani/forgecart/gen"
-	"github.com/ayushdevani/forgecart/pkg/grpcclient"
-	"github.com/ayushdevani/forgecart/services/order-service/repository"
-	"github.com/ayushdevani/forgecart/services/order-service/service"
+	"github.com/Varsh1l01/ForgeCart/gen"
+	"github.com/Varsh1l01/ForgeCart/pkg/grpcclient"
+	"github.com/Varsh1l01/ForgeCart/services/order-service/repository"
+	"github.com/Varsh1l01/ForgeCart/services/order-service/service"
 )
 
 // OrderHandler serves the order gRPC API. Checkout is synchronous only up to

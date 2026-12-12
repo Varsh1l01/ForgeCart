@@ -11,9 +11,9 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/crypto/bcrypt"
 
-	"github.com/ayushdevani/forgecart/pkg/kafka"
-	"github.com/ayushdevani/forgecart/pkg/outbox"
-	"github.com/ayushdevani/forgecart/services/user-service/repository"
+	"github.com/Varsh1l01/ForgeCart/pkg/kafka"
+	"github.com/Varsh1l01/ForgeCart/pkg/outbox"
+	"github.com/Varsh1l01/ForgeCart/services/user-service/repository"
 )
 
 var (

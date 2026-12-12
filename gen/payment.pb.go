@@ -288,8 +288,8 @@ const file_payment_proto_rawDesc = "" +
 	"\rCreatePayment\x12\x1d.payment.CreatePaymentRequest\x1a\x10.payment.Payment\x12:\n" +
 	"\n" +
 	"GetPayment\x12\x1a.payment.GetPaymentRequest\x1a\x10.payment.Payment\x12L\n" +
-	"\x13UpdatePaymentStatus\x12#.payment.UpdatePaymentStatusRequest\x1a\x10.payment.PaymentB}\n" +
-	"\vcom.paymentB\fPaymentProtoP\x01Z$github.com/ayushdevani/forgecart/gen\xa2\x02\x03PXX\xaa\x02\aPayment\xca\x02\aPayment\xe2\x02\x13Payment\\GPBMetadata\xea\x02\aPaymentb\x06proto3"
+	"\x13UpdatePaymentStatus\x12#.payment.UpdatePaymentStatusRequest\x1a\x10.payment.PaymentB{\n" +
+	"\vcom.paymentB\fPaymentProtoP\x01Z\"github.com/Varsh1l01/ForgeCart/gen\xa2\x02\x03PXX\xaa\x02\aPayment\xca\x02\aPayment\xe2\x02\x13Payment\\GPBMetadata\xea\x02\aPaymentb\x06proto3"
 
 var (
 	file_payment_proto_rawDescOnce sync.Once

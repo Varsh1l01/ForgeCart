@@ -16,14 +16,14 @@ import (
 	httpSwagger "github.com/swaggo/http-swagger"
 	"google.golang.org/grpc"
 
-	"github.com/ayushdevani/forgecart/gen"
-	"github.com/ayushdevani/forgecart/pkg/config"
-	"github.com/ayushdevani/forgecart/pkg/grpcclient"
-	"github.com/ayushdevani/forgecart/pkg/health"
-	authMw "github.com/ayushdevani/forgecart/pkg/middleware"
-	"github.com/ayushdevani/forgecart/services/api-gateway/handlers"
+	"github.com/Varsh1l01/ForgeCart/gen"
+	"github.com/Varsh1l01/ForgeCart/pkg/config"
+	"github.com/Varsh1l01/ForgeCart/pkg/grpcclient"
+	"github.com/Varsh1l01/ForgeCart/pkg/health"
+	authMw "github.com/Varsh1l01/ForgeCart/pkg/middleware"
+	"github.com/Varsh1l01/ForgeCart/services/api-gateway/handlers"
 
-	_ "github.com/ayushdevani/forgecart/services/api-gateway/docs"
+	_ "github.com/Varsh1l01/ForgeCart/services/api-gateway/docs"
 )
 
 // @title           ForgeCart API

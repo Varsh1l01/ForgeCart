@@ -522,8 +522,8 @@ const file_user_proto_rawDesc = "" +
 	"\x05Login\x12\x12.user.LoginRequest\x1a\x13.user.LoginResponse\x12H\n" +
 	"\rValidateToken\x12\x1a.user.ValidateTokenRequest\x1a\x1b.user.ValidateTokenResponse\x12+\n" +
 	"\aGetUser\x12\x14.user.GetUserRequest\x1a\n" +
-	".user.UserBk\n" +
-	"\bcom.userB\tUserProtoP\x01Z$github.com/ayushdevani/forgecart/gen\xa2\x02\x03UXX\xaa\x02\x04User\xca\x02\x04User\xe2\x02\x10User\\GPBMetadata\xea\x02\x04Userb\x06proto3"
+	".user.UserBi\n" +
+	"\bcom.userB\tUserProtoP\x01Z\"github.com/Varsh1l01/ForgeCart/gen\xa2\x02\x03UXX\xaa\x02\x04User\xca\x02\x04User\xe2\x02\x10User\\GPBMetadata\xea\x02\x04Userb\x06proto3"
 
 var (
 	file_user_proto_rawDescOnce sync.Once

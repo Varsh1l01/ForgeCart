@@ -11,8 +11,8 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/ayushdevani/forgecart/pkg/migrate"
-	"github.com/ayushdevani/forgecart/pkg/outbox"
+	"github.com/Varsh1l01/ForgeCart/pkg/migrate"
+	"github.com/Varsh1l01/ForgeCart/pkg/outbox"
 )
 
 var (
