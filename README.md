@@ -154,7 +154,7 @@ Payment lifecycle: `pending → completed | failed`.
 | `SMTP_HOST` / `SMTP_PORT` | SMTP server | `smtp.mailtrap.io` / `587` |
 | `SMTP_USERNAME` / `SMTP_PASSWORD` | SMTP credentials | — |
 | `EMAIL_FROM` | Sender address | `noreply@forgecart.local` |
-| `KAFKA_TOPIC` | Event topic | `notifications` |
+| `KAFKA_BROKERS` | Kafka bootstrap servers | `kafka:29092` (in Compose) |
 
 ---
 
@@ -190,7 +190,8 @@ make logs SERVICE=notification-service
 
 ## Monitoring
 
-- **Kafka UI** (http://localhost:8090): topics, messages and consumer lag for `notifications`.
+- **Kafka UI** (http://localhost:8090): the four event topics, their messages and the lag of each
+  consumer group (order-, inventory-, payment- and notification-service).
 - `docker compose ps` shows health of every service (gRPC health checks).
 - `docker compose logs -f notification-service` shows e-mails when SMTP is disabled.
 
